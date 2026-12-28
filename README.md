@@ -28,7 +28,8 @@ App address: `https://dwdenwilliams9-sudo.github.io/mrs-lsa-booking/`
 ## Good to know
 
 - The script can also be a stand-alone project on script.google.com: add `const MY_SHEET_ID = '…';` (the ID from the Sheet's address) as its first line. Keep that line when you paste a newer `Code.gs`. Never commit the ID here.
-- Uploads never overwrite existing bookings. Differences are listed first; an administrator must tick them and confirm twice.
+- Uploads can never overwrite a booking made in the app; the server refuses it. Other differences are listed first; an administrator must tick them and confirm twice.
+- An administrator with *Viewing only* in the Rights column sees everything except access codes and can change nothing.
 - Confirmation emails are sent from the Google account that owns the Sheet, with replies to admin@minesrescue.co.za. Google limits how many emails an account may send per day.
 - WhatsApp messages open ready to send; a person presses send. Fully automatic WhatsApp needs a paid WhatsApp Business account.
 - Do not sort, move or delete columns in the Sheet. Use the app to change bookings.

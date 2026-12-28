@@ -38,7 +38,7 @@ var LSA = (function () {
 
   function newState() {
     return { meta: { events: EVENTS.map(e => Object.assign({ close: '' }, e)), lim: { R: 10, S: 9 }, contact: MAIL, seq: 1,
-      admins: ['Den', 'Bertus', 'Benita'].map(n => ({ name: n, email: '', code: '', active: true })), lists: { stations: [], regions: [], teams: [], occ: OCC.slice() } }, groups: [], blocks: {} };
+      admins: ['Den', 'Bertus', 'Benita', 'Mannas'].map(n => ({ name: n, email: '', code: '', active: true, view: n === 'Mannas' })), lists: { stations: [], regions: [], teams: [], occ: OCC.slice() } }, groups: [], blocks: {} };
   }
   function allCodes(S) { const u = {}; S.groups.forEach(g => { if (g.code) u[g.code] = 1; }); S.meta.admins.forEach(a => { if (a.code) u[a.code] = 1; }); return u; }
   function newCode(S, t, env, used) {
@@ -136,7 +136,7 @@ var LSA = (function () {
       const k = key(p.name) + '|' + key(p.sur); if (p.name && nm[k]) add('name', w + ' is on this booking twice.'); nm[k] = 1;
     });
     if (!go.length) er.push({ f: 'team', m: 'Nobody is marked as attending.' });
-    if (lim && go.length > lim) er.push({ f: 'team', m: go.length + ' members are attending, but the limit is ' + lim + ' members plus partners (' + lim * 2 + ' seats). Contact your MRS Station Manager or ' + S.meta.contact + ' if this is a problem.' });
+    if (lim && go.length > lim) er.push({ f: 'team', m: go.length + ' members are attending, but the most your team may bring is ' + lim + ' members plus partners (' + lim * 2 + ' seats). Only your MRS Rescue Station Manager can have this changed, so please contact him or her.' });
     return er;
   }
 
@@ -178,7 +178,7 @@ var LSA = (function () {
     rows = rows.map(r => Object.assign({}, r, { team: clean(r.team, 60), name: clean(r.name, 60), sur: clean(r.sur, 60), occ: occFix(r.occ), evName: clean(r.evName, 40), cell: cell(r.cell), alt: cell(r.alt), email: clean(r.email, 100), st: clean(r.st, 30), rg: clean(r.rg, 40) }));
     const shown = {}; rows.forEach(r => { const k = key(r.team); if (shown[k]) r.team = shown[k]; else shown[k] = r.team; });
     const nEv = {}; rows.forEach(r => { if (!nEv[r.evName]) nEv[r.evName] = r; });
-    Object.keys(nEv).forEach(n => { const r = nEv[n], e = S.meta.events.find(x => key(x.name) === key(n)); if (!e) P.evs.push({ isNew: true, name: n, date: r.date, host: r.host }); else if (r.date && e.date !== r.date || r.host && key(e.host) !== key(r.host)) { const d = []; if (r.date && e.date !== r.date) d.push('Date: ' + e.date + ' to ' + r.date); if (r.host && key(e.host) !== key(r.host)) d.push('Host mine: ' + e.host + ' to ' + r.host); P.evs.push({ k: 'ev|' + e.id, id: e.id, name: n, date: r.date, host: r.host, d }); } });
+    Object.keys(nEv).forEach(n => { const r = nEv[n], e = S.meta.events.find(x => key(x.name) === key(n)); if (!e) P.evs.push({ isNew: true, name: n, date: r.date, host: r.host }); else if (r.date && e.date !== r.date || r.host && key(e.host) !== key(r.host)) { const d = []; if (r.date && e.date !== r.date) d.push('Date: ' + e.date + ' to ' + r.date); if (r.host && key(e.host) !== key(r.host)) d.push('Host mine: ' + e.host + ' to ' + r.host); P.evs.push({ k: 'ev|' + e.id, lock: S.groups.some(g => g.ev === e.id && g.status !== 'open'), id: e.id, name: n, date: r.date, host: r.host, d }); } });
     const regs = {}; ((lists && lists.regions) || []).forEach(x => { if (!regs[key(x.r)]) regs[key(x.r)] = x; });
     const bad = {}; rows.forEach(r => { const x = regs[key(r.rg)]; if (x && key(x.e) !== key(r.evName)) bad[r.rg + '|' + r.evName] = [r.rg, r.evName, x.e, (bad[r.rg + '|' + r.evName] || [0, 0, 0, 0])[3] + 1]; });
     Object.keys(bad).forEach(k => P.notes.push({ k: 'region', team: bad[k][0], m: bad[k][3] + ' row(s) are on ' + bad[k][1] + ', but the Validation Lists put this region on ' + bad[k][2] + '.' }));
@@ -196,7 +196,7 @@ var LSA = (function () {
       CMP.forEach(c => { if (r[c[0]] && (h.p[c[0]] || '') !== r[c[0]]) d.push(c[1] + ': ' + (h.p[c[0]] || 'blank') + ' to ' + r[c[0]]); });
       if (!r.aw && h.p.aw && h.p.aw0) d.push('Award: ' + h.p.aw + ' to none');
       if (!d.length) { P.same++; return; }
-      (h.g.status === 'booked' ? P.prot : P.diff).push({ k: r.k, r, w: fullName(h.p), team: h.g.team, ref: h.g.ref, d });
+      (h.g.status !== 'open' ? P.prot : P.diff).push({ k: r.k, r, w: fullName(h.p), team: h.g.team, ref: h.g.ref, d });
     }));
     Object.keys(have).forEach(k => { if (!inF[k] && have[k].p.src === 'file') P.gone.push({ w: fullName(have[k].p), team: have[k].g.team, ref: have[k].g.ref, st: have[k].g.status }); });
     return P;
@@ -206,28 +206,28 @@ var LSA = (function () {
     const S = R.S, P = plan(S, a.rows, a.lists), pick = {}; (a.force || []).forEach(k => { pick[k] = 1; });
     if (pick && (a.force || []).length && a.confirm !== 'OVERWRITE') throw new Error('The overwrite was not confirmed a second time, so nothing was changed.');
     const used = allCodes(S), all = {}; let nAdd = 0, nF = 0, nG = 0; const lost = [];
-    P.evs.forEach(e => { if (e.isNew) { let i = 1; while (S.meta.events.some(x => x.id === 'E' + i)) i++; S.meta.events.push({ id: 'E' + i, name: e.name, date: e.date, host: e.host, open: false, close: '' }); } else if (pick[e.k]) { const x = evOf(S, e.id); x.date = e.date || x.date; x.host = e.host || x.host; log(R, 'Upload: event overwritten', null, e.name + ': ' + e.d.join('; ')); nF++; } });
+    P.evs.forEach(e => { if (e.isNew) { let i = 1; while (S.meta.events.some(x => x.id === 'E' + i)) i++; S.meta.events.push({ id: 'E' + i, name: e.name, date: e.date, host: e.host, open: false, close: '' }); } else if (pick[e.k] && !e.lock) { const x = evOf(S, e.id); x.date = e.date || x.date; x.host = e.host || x.host; log(R, 'Upload: event overwritten', null, e.name + ': ' + e.d.join('; ')); nF++; } });
     S.meta.events.sort((x, y) => x.date < y.date ? -1 : 1); R.ch.meta = true;
     const evId = n => S.meta.events.find(e => key(e.name) === key(n)).id;
     S.groups.forEach(g => { all[gkey(S, g)] = g; });
     const grp = r => { let g = all[r.q.gk]; if (!g) { g = { id: nextId(S, 'g'), type: r.q.type, n: r.q.n, team: r.q.team, st: r.st, rg: r.rg, ev: evId(r.q.evName), code: '', limit: 0, status: 'open', ref: '', at: '', by: '', lead: '', people: [] }; S.groups.push(g); all[r.q.gk] = g; nG++; } R.ch.g[g.id] = 1; return g; };
     const put = r => { const g = grp(r), p = person(S, r); g.people.push(p); if (!g.lead && /captain/i.test(p.occ)) g.lead = p.id; };
     P.add.forEach(x => { put(x.r); nAdd++; });
-    if ((a.force || []).length) P.diff.concat(P.prot).forEach(x => {
+    // bookings made in the app (P.prot) are never touched here, whatever was asked
+    if ((a.force || []).length) P.diff.forEach(x => {
       if (!pick[x.k]) return; nF++;
-      if (x.isNew) { put(x.r); log(R, 'Upload: name added to a booked team', grp(x.r), x.w); return; }
       let g, p; S.groups.forEach(q => q.people.forEach(y => { if ((y.k || '') === x.k) { g = q; p = y; } })); if (!g) return; R.ch.g[g.id] = 1;
-      const bk = g.status === 'booked', moved = key(evOf(S, g.ev).name) !== key(x.r.evName); CMP.forEach(c => { if (x.r[c[0]]) p[c[0]] = x.r[c[0]]; }); p.aw = p.aw0 = x.r.aw || '';
+      const moved = key(evOf(S, g.ev).name) !== key(x.r.evName); CMP.forEach(c => { if (x.r[c[0]]) p[c[0]] = x.r[c[0]]; }); p.aw = p.aw0 = x.r.aw || '';
       if (moved) { const had = (p.seats || []).length; g.people = g.people.filter(y => y !== p); if (g.lead === p.id) g.lead = ''; const n = grp(x.r); p.seats = []; p.t = 0; p.att = ''; p.partner = ''; n.people.push(p); if (!n.lead && /captain/i.test(p.occ)) n.lead = p.id; if (had) lost.push(x.w); }
       else { if (key(g.rg) !== key(x.r.rg)) g.rg = x.r.rg; if (x.r.st) g.st = x.r.st; }
-      log(R, bk ? 'Upload: confirmed booking overwritten' : 'Upload: details overwritten', g, x.w + ' (' + x.d.join('; ') + ')');
+      log(R, 'Upload: details overwritten', g, x.w + ' (' + x.d.join('; ') + ')');
     });
     S.groups = S.groups.filter(g => { if (g.people.length) return true; R.ch.gone.push(g.id); return false; });
     let nC = 0; S.groups.forEach(g => { const c = g.people.find(p => p.id === g.lead); if (g.type !== 'G' && c && !g.code) { g.code = newCode(S, g.type, R.env, used); nC++; R.ch.g[g.id] = 1; } });
     if (a.lists) { const L = a.lists; S.meta.lists = { stations: (L.stations || []).map(x => clean(x, 40)), regions: (L.regions || []).map(x => ({ r: clean(x.r, 40), e: clean(x.e, 40), d: clean(x.d, 10), h: clean(x.h, 60) })), teams: (L.teams || []).map(x => ({ t: clean(x.t, 60), r: clean(x.r, 40) })), occ: OCC.slice() }; }
-    const left = P.diff.concat(P.prot).length - (nF - P.evs.filter(e => pick[e.k]).length);
-    log(R, 'Upload of the RSVP sheet', null, clean(a.file, 80) + ': ' + nAdd + ' people added, ' + nF + ' overwritten, ' + left + ' differences left unchanged, ' + nC + ' access codes made');
-    return { add: nAdd, force: nF, left, groups: nG, codes: nC, lost };
+    const left = P.diff.concat(P.prot).length - (nF - P.evs.filter(e => pick[e.k] && !e.lock).length);
+    log(R, 'Upload of the RSVP sheet', null, clean(a.file, 80) + ': ' + nAdd + ' people added, ' + nF + ' overwritten, ' + left + ' differences left unchanged (' + P.prot.length + ' of them protected bookings), ' + nC + ' access codes made');
+    return { add: nAdd, force: nF, left, kept: P.prot.length, groups: nG, codes: nC, lost };
   }
 
   /* ---------- the database row: same columns as "Actual Data RSVP", extra fields to the right ---------- */
@@ -250,8 +250,10 @@ var LSA = (function () {
   }
 
   /* ---------- requests ---------- */
-  function capView(R, g) { const e = evOf(R.S, g.ev); return { role: 'captain', type: g.type, group: strip(g), event: Object.assign({}, e, { closes: closeOf(e) }), closed: R.today > closeOf(e), limit: limitOf(R.S, g), contact: R.S.meta.contact, map: mapView(R.S, g) }; }
+  function capView(R, g) { const e = evOf(R.S, g.ev); return { role: 'captain', type: g.type, group: strip(g), event: Object.assign({}, e, { closes: closeOf(e) }), closed: R.today > closeOf(e), limit: limitOf(R.S, g), lims: R.S.meta.lim, contact: R.S.meta.contact, map: mapView(R.S, g) }; }
   const strip = g => { const o = JSON.parse(JSON.stringify(g)); delete o.code; return o; };
+  /** what a viewing-only administrator receives: everything except the access codes, because a code gives the right to book */
+  function noCodes(S) { const o = JSON.parse(JSON.stringify(S)); o.groups.forEach(g => { g.code = ''; }); o.meta.admins.forEach(a => { a.code = ''; }); return o; }
   function doBook(R, g, list, admin, why) {
     const S = R.S, was = g.status === 'booked', people = takePeople(g, list, S, admin), er = checkPeople(S, g, people, admin); if (er.length) throw new Error(er[0].m);
     const seatless = people.find(p => need(p) && !p.t); if (seatless) throw new Error('Choose a table for ' + fullName(seatless) + '.');
@@ -286,8 +288,9 @@ var LSA = (function () {
     events: (R, a) => { (a.events || []).forEach(x => { const e = R.S.meta.events.find(y => y.id === x.id); if (!e) return; const o = JSON.stringify(e); if (/^\d{4}-\d\d-\d\d$/.test(x.date)) e.date = x.date; e.host = clean(x.host, 80); e.name = clean(x.name, 40) || e.name; e.open = !!x.open; e.close = /^\d{4}-\d\d-\d\d$/.test(x.close) ? x.close : ''; if (JSON.stringify(e) !== o) log(R, 'Event settings changed', null, e.name + ': ' + e.date + ', ' + e.host + ', ' + (e.open ? 'open' : 'closed') + ' for booking, closes ' + closeOf(e)); }); if (a.lim) { ['R', 'S'].forEach(k => { const n = Math.floor(Number(a.lim[k])); if (n > 0 && n <= 100 && n !== R.S.meta.lim[k]) { log(R, 'Team limit changed', null, TYPES[k] + ': ' + R.S.meta.lim[k] + ' to ' + n); R.S.meta.lim[k] = n; } }); } R.ch.meta = true; },
     admin: (R, a) => {
       const L = R.S.meta.admins; R.ch.meta = true; const x = L.find(y => key(y.name) === key(a.name));
-      if (a.do === 'add') { const n = clean(a.name, 40); if (!n) throw new Error('Fill in a name.'); if (x) throw new Error(n + ' is already an administrator.'); L.push({ name: n, email: clean(a.email, 100), code: newCode(R.S, 'M', R.env), active: true }); log(R, 'Administrator added', null, n); return; }
+      if (a.do === 'add') { const n = clean(a.name, 40); if (!n) throw new Error('Fill in a name.'); if (x) throw new Error(n + ' is already an administrator.'); L.push({ name: n, email: clean(a.email, 100), code: newCode(R.S, 'M', R.env), active: true, view: !!a.view }); log(R, 'Administrator added', null, n + (a.view ? ', viewing only' : ', full access')); return; }
       if (!x) throw new Error('Administrator not found.'); if (a.do === 'code') { x.code = newCode(R.S, 'M', R.env); log(R, 'Administrator access code replaced', null, x.name); return x.name === R.who ? { code: x.code } : null; }
+      if (a.do === 'rights') { if (x.name === R.who) throw new Error('You cannot change your own rights.'); x.view = !x.view; log(R, 'Administrator rights changed', null, x.name + ': ' + (x.view ? 'viewing only' : 'full access')); }
       if (a.do === 'active') { if (x.name === R.who) throw new Error('You cannot switch off your own access.'); x.active = !x.active; log(R, x.active ? 'Administrator switched on' : 'Administrator switched off', null, x.name); }
     },
     upload: (R, a) => apply(R, a),
@@ -309,8 +312,8 @@ var LSA = (function () {
     const ad = /^M[A-Z0-9]{5}$/.test(code) ? S.meta.admins.find(a => a.active && a.code === code) : null, g = !ad && /^[RS][A-Z0-9]{5}$/.test(code) ? S.groups.find(x => x.code === code) : null;
     if (!ad && !g) { const x = new Error('That access code was not recognised. If you have forgotten your code, please contact ' + S.meta.contact + '.'); x.code = 'AUTH'; throw x; }
     const seq = S.meta.seq; let out = null, view;
-    if (ad) { R.who = ad.name; R.role = 'Administrator'; if (req.fn === 'login') log(R, 'Logged in', null, ''); else if (req.fn === 'logout') log(R, 'Logged out', null, ''); else { if (!Object.prototype.hasOwnProperty.call(A, req.fn)) throw new Error('Unknown request.'); out = A[req.fn](R, req.args || {}); }
-      view = { role: 'admin', me: ad.name, state: S }; }
+    if (ad) { R.who = ad.name; R.role = ad.view ? 'Administrator (viewing only)' : 'Administrator'; if (req.fn === 'login') log(R, 'Logged in', null, ''); else if (req.fn === 'logout') log(R, 'Logged out', null, ''); else { if (!Object.prototype.hasOwnProperty.call(A, req.fn)) throw new Error('Unknown request.'); if (ad.view && req.fn !== 'refresh' && req.fn !== 'note') { const x = new Error('Your access is for viewing only.'); x.code = 'VIEW'; throw x; } out = A[req.fn](R, req.args || {}); }
+      view = { role: 'admin', me: ad.name, viewer: !!ad.view, state: ad.view ? noCodes(S) : S }; }
     else { const cp = captain(g); R.who = fullName(cp); R.role = g.type === 'R' ? 'RTM Captain' : 'SFR Captain'; if (req.fn === 'login') log(R, 'Logged in', g, ''); else if (req.fn === 'logout') log(R, 'Logged out', g, ''); else { if (!Object.prototype.hasOwnProperty.call(C, req.fn)) throw new Error('Unknown request.'); out = C[req.fn](R, req.args || {}, g); }
       view = capView(R, g); }
     if (S.meta.seq !== seq) R.ch.meta = true;
