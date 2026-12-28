@@ -35,6 +35,7 @@ App address: `https://dwdenwilliams9-sudo.github.io/mrs-lsa-booking/`
 
 ## Changing the app
 
+- After any change to a `.js` or `.css` file, raise the number after `?v=` in `index.html` and `VERSION` in `sw.js`, so that every device gets the new parts together.
 - `help.js` holds the guides behind the yellow "i". `videos/` holds the two how-to videos (made-up names only).
 - `core.js` holds the booking rules and `apps-script/_head.gs` the sheet storage. After a change run `sh build.sh`, paste the new `Code.gs` into Apps Script, then *Deploy → Manage deployments → Edit → New version → Deploy*. The URL stays the same.
 - `vendor/`: ExcelJS 4.4.0, jsPDF 4.2.1, jsPDF-AutoTable, fflate (all MIT).
