@@ -6,6 +6,8 @@ var LSA = (function () {
   const AW = ['Proto 5 Yr', 'Proto 10 Yr', 'Proto 15 Yr', 'Proto 20 Yr', 'Proto 25 Yr', 'SFR 5 Yr', 'SFR 10 Yr', 'SFR 15 Yr', 'SFR 20 Yr', 'SFR 25 Yr'];
   const TYPES = { R: 'Proto (RTM)', S: 'SFR', G: 'Management and guests' };
   const TABLES = 100, SEATS = 10;
+  /* the one official wording about changes, used on every screen, in the email and on the confirmation */
+  const RULE = m => 'Only ' + m + ' can then evaluate and effect changes, upon special request and in good time. Bookings cannot be cancelled within 30 days of the event date.';
   const MAIL = 'admin@minesrescue.co.za';
   const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no I, O, 0 or 1, so a code cannot be misread
   const EVENTS = [
@@ -320,7 +322,7 @@ var LSA = (function () {
     book: (R, a, g) => { openFor(R, g); if (a.sure !== true) throw new Error('Please confirm that the details are correct.'); doBook(R, g, a.people, false, ''); },
     note: (R, a, g) => { log(R, a.act === 'wa' ? 'WhatsApp message opened' : 'Booking confirmation downloaded', g, ''); }
   };
-  function openFor(R, g) { const e = evOf(R.S, g.ev), c = R.S.meta.contact; if (g.status === 'booked') throw new Error('Your booking is already confirmed and cannot be changed here. Please email ' + c + '.'); if (!e.open) throw new Error('Seat booking is not open for ' + e.name + '. Please contact ' + c + '.'); if (R.today > closeOf(e)) throw new Error('Bookings for ' + e.name + ' closed on ' + closeOf(e) + '. Please contact ' + c + '.'); }
+  function openFor(R, g) { const e = evOf(R.S, g.ev), c = R.S.meta.contact; if (g.status === 'booked') throw new Error('Your booking is already confirmed, so you cannot change it. ' + RULE(c)); if (!e.open) throw new Error('Seat booking is not open for ' + e.name + '. Please contact ' + c + '.'); if (R.today > closeOf(e)) throw new Error('Bookings for ' + e.name + ' closed on ' + closeOf(e) + '. Please contact ' + c + '.'); }
 
   /** One request. S is changed in place; the result lists what must be saved. env: {now: ISO text, today, rnd()} */
   function handle(S, req, env) {
@@ -339,8 +341,8 @@ var LSA = (function () {
   function message(S, g, changed) {
     const e = evOf(S, g.ev), n = g.people.reduce((a, p) => a + (p.seats || []).length, 0);
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
-    return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nA confirmed booking cannot be changed in the app. If something changes, please email ' + S.meta.contact + ' in good time. Changes within 30 calendar days before the event are not permitted.\n\nMines Rescue Services South Africa' };
+    return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + '\n\nMines Rescue Services South Africa' };
   }
-  return { handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { RULE, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
