@@ -35,7 +35,20 @@ var LSA = (function () {
   const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const closeOf = e => e.close || (e.date ? addDays(e.date, -30) : '');
   const isLate = (e, today) => !!e.date && today > addDays(e.date, -30);
-  const limitOf = (S, g) => g.limit || (g.type === 'G' ? 0 : S.meta.lim[g.type]);
+  const limitOf = (S, g) => g.limit || (g.type === 'G' ? 0 : S.groups ? fits(S)[g.ev][g.type] : S.meta.lim[g.type]);
+  /* ---------- the team limits may never add up to more than the venue ----------
+     For each event: seats available (1000 less the seats MRS reserved) against what everybody together may book. If the limits in
+     Settings are too high for an event, the app uses lower ones there: always one member off the larger of the two, until it fits.
+     Teams with a limit of their own, blocked teams, guests and confirmed bookings count as they are. */
+  function fitOf(S, ev, set) {
+    set = set || S.meta.lim; const o = { cap: TABLES * SEATS, res: 0, guests: 0, nR: 0, nS: 0, set: { R: set.R, S: set.S } }, b = S.blocks[ev] || {}, tm = []; let fix = 0;
+    Object.keys(b).forEach(t => Object.keys(b[t]).forEach(s => { if (String(b[t][s]).indexOf(UNB) !== 0) o.res++; })); o.cap -= o.res;
+    S.groups.forEach(g => { if (g.ev !== ev) return; const n = seatsOf(g); if (g.type === 'G') { const x = Math.max(n, g.people.reduce((a, p) => a + (p.exp || 0), 0)); o.guests += x; fix += x; return; } o['n' + g.type]++; if (g.shut) fix += n; else if (g.limit) fix += Math.max(n, g.limit * 2); else tm.push([g.type, n]); });
+    const sum = l => tm.reduce((a, x) => a + Math.max(x[1], l[x[0]] * 2), fix), use = { R: set.R, S: set.S }; o.want = o.sum = sum(use);
+    while (o.sum > o.cap && (use.R > 1 || use.S > 1)) { if (use.R >= use.S) use.R--; else use.S--; o.sum = sum(use); }
+    o.R = use.R; o.S = use.S; o.room = o.cap - o.sum; o.ok = o.room >= 0; o.cut = o.want > o.cap; return o;
+  }
+  const memo = new WeakMap(), fits = S => { let f = memo.get(S); if (!f) { f = {}; S.meta.events.forEach(e => { f[e.id] = fitOf(S, e.id); }); memo.set(S, f); } return f; }, refit = S => { memo.delete(S); return fits(S); };
   /* seats booked by a team; seats it may book (every member plus a partner; guests: as on the RSVP sheet); and what is left of that */
   const seatsOf = g => g.status === 'booked' ? g.people.reduce((a, p) => a + (p.seats || []).length, 0) : 0;
   const allowed = (S, g) => Math.max(seatsOf(g), limitOf(S, g) * 2 || g.people.reduce((a, p) => a + (p.exp || 0), 0));
@@ -49,7 +62,7 @@ var LSA = (function () {
   const holder = p => /await|tbc|tba|unknown|to be |\?|^x+$|vacant/i.test(p.name + ' ' + p.sur);
 
   function newState() {
-    return { meta: { events: EVENTS.map(e => Object.assign({ close: '' }, e)), lim: { R: 10, S: 9 }, contact: MAIL, seq: 1,
+    return { meta: { events: EVENTS.map(e => Object.assign({ close: '' }, e)), lim: { R: 9, S: 7 }, contact: MAIL, seq: 1,
       admins: ['Den', 'Bertus', 'Benita', 'Mannas'].map(n => ({ name: n, email: '', code: '', active: true, view: n === 'Mannas' })), lists: { stations: [], regions: [], teams: [], occ: OCC.slice() } }, groups: [], blocks: {} };
   }
   function allCodes(S) { const u = {}; S.groups.forEach(g => { if (g.code) u[g.code] = 1; }); S.meta.admins.forEach(a => { if (a.code) u[a.code] = 1; }); return u; }
@@ -385,15 +398,24 @@ var LSA = (function () {
   function openFor(R, g) { const e = evOf(R.S, g.ev), c = R.S.meta.contact; if (g.shut) throw new Error('Seats that your team did not book are no longer available. Please contact ' + c + ' or your MRS Rescue Station Manager.'); if (!e.open) throw new Error('Seat booking is not open for ' + e.name + '. Please contact ' + c + '.'); if (R.today > closeOf(e)) throw new Error('Bookings for ' + e.name + ' closed on ' + closeOf(e) + '. Please contact ' + c + '.'); }
 
   /** One request. S is changed in place; the result lists what must be saved. env: {now: ISO text, today, rnd()} */
+  /** an administrator's change may not push the limits of an event over the venue. Loading a workbook, the general limits and bookings go through: there the app lowers the limits itself. */
+  function guard(R, fn, f0) {
+    const f = refit(R.S), free = /^(upload|events|book|cancel)$/.test(fn), sp = (o, k) => 'Proto ' + o[k].R + ' and SFR ' + o[k].S;
+    R.S.meta.events.forEach(e => {
+      const b = f[e.id], a = f0[e.id] || { R: b.set.R, S: b.set.S, set: b.set, sum: 0, room: b.cap, ok: true }, less = (b.R < b.set.R || b.S < b.set.S) && (b.R < a.R || b.S < a.S) || !b.ok && b.room < a.room;
+      if (less && !free) throw new Error('This cannot be done: the limits for ' + e.name + ' would then allow more seats than the venue has. ' + (a.room > 0 ? 'There is room for ' + a.room + ' more seat' + (a.room === 1 ? '' : 's') + '.' : 'There is no room left.') + ' First lower the limit of another team, or block unbooked seats.');
+      if (a.R !== b.R || a.S !== b.S) { if (b.cut) log(R, 'Team limits lowered by the app', null, e.name + ': the limits allow ' + b.want + ' seats and ' + b.cap + ' are available. In use now: Proto ' + b.R + ' and SFR ' + b.S + ' members per team, ' + b.sum + ' seats'); else if (f0[e.id] && f0[e.id].cut) log(R, 'Team limits back to the settings', null, e.name + ': ' + sp(b, 'set') + ' members per team, ' + b.sum + ' seats'); }
+    });
+  }
   function handle(S, req, env) {
     const code = String(req.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), R = { S, env, now: env.now, today: env.today, ms: env.ms || Date.now(), ch: { g: {}, gone: [], blocks: {}, meta: false, audit: [], holds: false }, mail: null };
     const ad = /^M[A-Z0-9]{5}$/.test(code) ? S.meta.admins.find(a => a.active && a.code === code) : null, g = !ad && /^[RS][A-Z0-9]{5}$/.test(code) ? S.groups.find(x => x.code === code) : null;
     if (!ad && !g) { const x = new Error('That access code was not recognised. If you have forgotten your code, please contact ' + S.meta.contact + '.'); x.code = 'AUTH'; throw x; }
-    const seq = S.meta.seq; let out = null, view;
-    if (ad) { R.who = ad.name; R.role = ad.view ? 'Administrator (viewing only)' : 'Administrator'; if (req.fn === 'login') log(R, 'Logged in', null, ''); else if (req.fn === 'logout') log(R, 'Logged out', null, ''); else { if (!Object.prototype.hasOwnProperty.call(A, req.fn)) throw new Error('Unknown request.'); if (ad.view && req.fn !== 'refresh' && req.fn !== 'note') { const x = new Error('Your access is for viewing only.'); x.code = 'VIEW'; throw x; } out = A[req.fn](R, req.args || {}); }
+    const seq = S.meta.seq; let out = null, view; const f0 = refit(S);
+    if (ad) { R.who = ad.name; R.role = ad.view ? 'Administrator (viewing only)' : 'Administrator'; if (req.fn === 'login') log(R, 'Logged in', null, ''); else if (req.fn === 'logout') log(R, 'Logged out', null, ''); else { if (!Object.prototype.hasOwnProperty.call(A, req.fn)) throw new Error('Unknown request.'); if (ad.view && req.fn !== 'refresh' && req.fn !== 'note') { const x = new Error('Your access is for viewing only.'); x.code = 'VIEW'; throw x; } out = A[req.fn](R, req.args || {}); guard(R, req.fn, f0); }
       view = { role: 'admin', me: ad.name, viewer: !!ad.view, state: ad.view ? noCodes(S) : S }; }
     else { const cp = captain(g); R.who = fullName(cp); R.role = g.type === 'R' ? 'RTM Captain' : 'SFR Captain'; if (req.fn === 'login') log(R, 'Logged in', g, ''); else if (req.fn === 'logout') { freeHolds(R, g); log(R, 'Logged out', g, ''); } else { if (!Object.prototype.hasOwnProperty.call(C, req.fn)) throw new Error('Unknown request.'); out = C[req.fn](R, req.args || {}, g); }
-      view = capView(R, g); }
+      refit(S); view = capView(R, g); }
     if (S.meta.seq !== seq) R.ch.meta = true;
     let mail = null; if (R.mail) { const c = captain(R.mail.g), m = message(S, R.mail.g, R.mail.was); mail = { to: mailOk(c.email) ? c.email : '', subject: m.subject, body: m.body, g: R.mail.g, who: R.who, role: R.role }; }
     return { view, out, ch: R.ch, mail };
@@ -403,6 +425,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nMines Rescue Services South Africa' };
   }
-  return { QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
