@@ -58,6 +58,10 @@ const Files = (() => {
   }
   async function xlsx(spec) {
     await xl(); const wb = new ExcelJS.Workbook(); wb.creator = 'LSA Bookings'; const im = wb.addImage({ base64: await pic(spec.sfr), extension: spec.sfr ? 'jpeg' : 'png' });
+    plain(wb, im, spec); if (spec.db) dbSheets(wb, spec.db);
+    return save(dlName(spec.file || spec.title) + '.xlsx', new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  }
+  function plain(wb, im, spec) {
     const blocks = spec.blocks.filter(b => b.cols); const used = {};
     blocks.forEach((b0, bi) => { const b = b0.x ? Object.assign({}, b0, b0.x) : b0;
       let nm = (b.sheet || b.h || spec.title).replace(/[\\/?*[\]:]/g, ' ').slice(0, 28).trim(); if (used[nm]) nm += ' ' + (bi + 1); used[nm] = 1;
@@ -68,21 +72,50 @@ const Files = (() => {
       b.rows.concat(b.foot ? [b.foot] : []).forEach((r, ri) => { const row = ws.addRow(r.map((v, i) => { const f = b.fx ? b.fx(ri, i) : autoSum(b, ri, i); return f ? { formula: f, result: v } : safeV(v); })); const last = b.foot && ri === b.rows.length; b.cols.forEach((c, i) => { const q = row.getCell(i + 1); q.font = { name: 'Arial', size: 9, bold: last }; q.border = box; q.alignment = { vertical: 'top', horizontal: c.num ? 'center' : 'left', wrapText: !!c.wrap }; if (b.bold && b.bold.includes(ri)) { q.font = { name: 'Arial', size: 9, bold: true, color: { argb: b.sec.includes(ri) ? 'FFFFFFFF' : 'FF000000' } }; q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: b.sec.includes(ri) ? 'FF2B1015' : 'FFFFF2A8' } }; } if (last) q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2A8' } }; }); });
       if (b.rows.length && !b.fx) ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6 + b.rows.length, column: b.cols.length } };
     });
-    if (spec.db) dbSheets(wb, spec.db);
-    return save(dlName(spec.file || spec.title) + '.xlsx', new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  }
+  /** the Excel pack: the data sheet, the pivot tables that read from it, and any plain sheets (blocks) behind them */
+  async function pack(S, extra, file) {
+    await xl(); await zip(); const P = Pivots, wb = new ExcelJS.Workbook(); wb.creator = 'LSA Bookings'; const im = wb.addImage({ base64: await pic(), extension: 'png' }), n0 = LSA.COLS.length, A = 'Arial';
+    const top = (ws, title, sub, c0) => { ws.addImage(im, { tl: { col: 0.1, row: 0.1 }, ext: { width: 78, height: 93 } }); [26, 21, 16, 16].forEach((h, i) => { ws.getRow(i + 1).height = h; }); ws.getCell(1, c0).value = { richText: brand }; ws.getCell(2, c0).value = title; ws.getCell(2, c0).font = { name: A, size: 13, bold: true }; ws.getCell(3, c0).value = sub; ws.getCell(4, c0).value = 'Data of ' + stamp(); [3, 4].forEach(r => { ws.getCell(r, c0).font = { name: A, size: 9 }; }); };
+    const page = (t, land, rep) => ({ pageSetup: { paperSize: 9, orientation: land ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: rep, margins: { left: .3, right: .3, top: .4, bottom: .6, header: .2, footer: .3 } }, headerFooter: { oddFooter: '&L&8' + t + '&C&8Page &P of &N&R&8Printed &D' } });
+    const data = (w, cols, rows) => {
+      const ws = w.addWorksheet('Actual Data RSVP', { views: [{ state: 'frozen', xSplit: 5, ySplit: 3, zoomScale: 90 }], ...page('Actual Data RSVP', 1, '2:3') });
+      ws.addTable({ name: 'RSVP', ref: 'A3', headerRow: true, style: { theme: 'TableStyleLight1', showRowStripes: true }, columns: cols.map(name => ({ name, filterButton: true })), rows: rows.map(r => r.map(v => v === '' || v == null ? null : safeV(v))) });
+      dataHead(ws, cols, [[53, n0, 'ADDED BY THE LSA BOOKINGS APP', 'FFC8102E'], [n0 + 1, cols.length, 'USED BY THE PIVOT TABLES', 'FF1A1A1A']]);
+      for (let i = 0; i < rows.length; i++) { const r = ws.getRow(4 + i); r.font = { name: A, size: 9 }; r.getCell(8).numFmt = 'yyyy/mm/dd'; for (let c = 10; c <= 43; c++) if (c !== 40) r.getCell(c).alignment = { horizontal: 'center' }; }
+      const end = 3 + rows.length; ws.getCell(1, 9).value = 'TOTAL (follows the filter)'; ws.getCell(1, 9).font = { name: A, size: 10, bold: true };
+      cols.forEach((t, i) => { if (!(i > 8 && i < 39 && t !== 'P' && t !== 'S' || i >= n0 + 4)) return; const q = ws.getCell(1, i + 1), C = P.col(i); q.value = { formula: 'SUBTOTAL(109,' + C + '4:' + C + end + ')', result: rows.reduce((a, r) => a + (Number(r[i]) || 0), 0) }; q.font = { name: A, size: 10, bold: true }; q.alignment = { horizontal: 'center' }; q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2A8' } }; });
+      [45, 46, 47, 48, 49, 50, 51, 52, 67, 68, 69].forEach(c => { ws.getColumn(c).hidden = true; }); ws.pageSetup.paperSize = 8; ws.pageSetup.printArea = 'A1:AO' + end; return { table: 'RSVP' };
+    };
+    const sheet = (w, d, b) => {
+      const nr = b.rf.length, nv = b.vf.length, np = b.pf.length, head = 7 + np, ws = w.addWorksheet(d.n, { views: [{ state: 'frozen', xSplit: nr + nv > 9 ? Math.min(nr, 2) : 0, ySplit: head }], ...page(d.n, nr + nv > 7, head + ':' + head) }); ws.pivotTop = head;
+      top(ws, d.n, d.note, 2);
+      b.pf.forEach((p, i) => { const l = ws.getCell(6 + i, 1), v = ws.getCell(6 + i, 2); l.value = P.COLS[p.f]; v.value = p.v == null ? '(All)' : p.v; l.font = { name: A, size: 10, bold: true }; v.font = { name: A, size: 10 }; });
+      const H = ws.getRow(head); H.height = nv > 6 ? 58 : 32; b.rf.concat(b.vf).forEach((f, i) => { const q = H.getCell(i + 1); q.value = i < nr ? P.COLS[f] : ' ' + P.COLS[f]; q.font = { name: A, size: 9, bold: true, color: { argb: 'FFFFFFFF' } }; q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: RED } }; q.alignment = { wrapText: true, vertical: 'middle', horizontal: i < nr ? 'left' : 'center' }; });
+      const w0 = b.rf.map((f, i) => Math.max(i ? 9 : 20, Math.min(34, P.COLS[f].length + 3))); if (nr < 2) w0[1] = 14;
+      b.L.forEach((x, k) => { const r = ws.getRow(head + 1 + k); x.c.forEach((v, i) => { const q = r.getCell(i + 1); q.value = v === '' ? '(blank)' : safeV(v); q.alignment = { horizontal: 'left' }; if (b.rf[i] === 7 && v instanceof Date) q.numFmt = 'yyyy/mm/dd'; if (!x.sub && !x.tot) w0[i] = Math.max(w0[i], Math.min(34, (v instanceof Date ? 10 : String(v).length) + 2.5)); }); x.s.forEach((v, i) => { const q = r.getCell(nr + i + 1); q.value = v; q.alignment = { horizontal: 'center' }; q.numFmt = '0;-0;;@'; });
+        for (let i = 1; i <= nr + nv; i++) { const q = r.getCell(i); q.font = { name: A, size: 9, bold: !!(x.sub || x.tot) }; if (x.tot) q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2A8' } }; } });
+      for (let i = 0; i < Math.max(nr, 2); i++) ws.getColumn(i + 1).width = w0[i]; for (let i = Math.max(nr, 2); i < nr + nv; i++) ws.getColumn(i + 1).width = nv > 6 ? 9.5 : 14; if (nr < 2) ws.getColumn(2).width = 16; return ws;
+    };
+    const more = w => plain(w, im, extra);
+    const out = await P.pack({ S, wb, data, sheet, more, fflate: window.fflate });
+    return save(dlName(file) + '.xlsx', new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
   /** the whole database in the layout of the "Actual Data RSVP" sheet, extra fields to the right, plus the validation lists */
   async function database(S) {
     await xl(); const wb = new ExcelJS.Workbook(); dbSheets(wb, S);
     return save('LSA Bookings Actual Data RSVP ' + LSA.today() + '.xlsx', new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
-  function dbSheets(wb, S) {
-    const ws = wb.addWorksheet('Actual Data RSVP', { views: [{ state: 'frozen', xSplit: 9, ySplit: 3, zoomScale: 90 }], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:3' }, headerFooter: { oddFooter: 'Page &P of &N' } });
-    const W = [13.6, 16.7, 26.6, 22, 20.8, 18.3, 16, 14, 27.9, 10.9, 9.8, 10.4, 10, 8, 8, 6, 8.3, 10.3, 11.3, 7, 7.3, 3, 3, 13, 2, 7.3, 7.3, 7.3, 7.3, 7.3, 11, 2, 7.7, 7.7, 7.7, 7.7, 7.7, 11, 11, 16, 14]; LSA.COLS.forEach((c, i) => { ws.getColumn(i + 1).width = W[i] || 16; });
-    const band = [[1, 9, 'ATTENDEE DETAILS RSVP RECEIVED', 'FFC8102E'], [10, 24, 'QUANTITY ATTENDEES RSVP RECEIVED', 'FF1A1A1A'], [26, 31, 'QUANTITY PROTO AWARDS', 'FFC8102E'], [33, 38, 'QUANTITY SFR AWARDS', 'FF8A5A00'], [39, 39, 'QTY TOTAL', 'FF1A1A1A'], [40, 40, 'AWARD TYPE', 'FF1A1A1A'], [41, 41, 'TABLE NUMBER ALLOCATED', 'FFC8102E'], [42, 44, 'CONFIRMATIONS FROM ATTENDEES', 'FF1A1A1A'], [45, 52, 'COST ANALYSIS', 'FF6B6B6B'], [53, LSA.COLS.length, 'ADDED BY THE LSA BOOKINGS APP', 'FFC8102E']];
+  function dataHead(ws, cols, tail) {
+    const W = [13.6, 16.7, 26.6, 22, 20.8, 18.3, 16, 14, 27.9, 10.9, 9.8, 10.4, 10, 8, 8, 6, 8.3, 10.3, 11.3, 7, 7.3, 3, 3, 13, 2, 7.3, 7.3, 7.3, 7.3, 7.3, 11, 2, 7.7, 7.7, 7.7, 7.7, 7.7, 11, 11, 16, 14]; cols.forEach((c, i) => { ws.getColumn(i + 1).width = W[i] || 16; });
+    const band = [[1, 9, 'ATTENDEE DETAILS RSVP RECEIVED', 'FFC8102E'], [10, 24, 'QUANTITY ATTENDEES RSVP RECEIVED', 'FF1A1A1A'], [26, 31, 'QUANTITY PROTO AWARDS', 'FFC8102E'], [33, 38, 'QUANTITY SFR AWARDS', 'FF8A5A00'], [39, 39, 'QTY TOTAL', 'FF1A1A1A'], [40, 40, 'AWARD TYPE', 'FF1A1A1A'], [41, 41, 'TABLE NUMBER ALLOCATED', 'FFC8102E'], [42, 44, 'CONFIRMATIONS FROM ATTENDEES', 'FF1A1A1A'], [45, 52, 'COST ANALYSIS', 'FF6B6B6B']].concat(tail);
     ws.getCell(1, 1).value = 'Long Service Awards Data Sheet'; ws.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true };
     band.forEach(([a, b, t, c]) => { if (b > a) ws.mergeCells(2, a, 2, b); const q = ws.getCell(2, a); q.value = t; q.font = { name: 'Arial', bold: true, color: { argb: 'FFFFFFFF' } }; q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c } }; q.alignment = { horizontal: 'center', wrapText: true, vertical: 'middle' }; });
-    ws.getRow(2).height = 30; const h = ws.getRow(3); h.height = 62; LSA.COLS.forEach((t, i) => { const q = h.getCell(i + 1); q.value = t; q.font = { name: 'Arial', size: 9, bold: true }; q.alignment = { wrapText: true, vertical: 'bottom', horizontal: 'center' }; q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2A8' } }; q.border = box; });
+    ws.getRow(2).height = 30; const h = ws.getRow(3); h.height = 62; cols.forEach((t, i) => { const q = h.getCell(i + 1); q.value = t; q.font = { name: 'Arial', size: 9, bold: true }; q.alignment = { wrapText: true, vertical: 'bottom', horizontal: 'center' }; q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2A8' } }; q.border = box; });
+  }
+  function dbSheets(wb, S) {
+    const ws = wb.addWorksheet('Actual Data RSVP', { views: [{ state: 'frozen', xSplit: 9, ySplit: 3, zoomScale: 90 }], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:3' }, headerFooter: { oddFooter: 'Page &P of &N' } });
+    dataHead(ws, LSA.COLS, [[53, LSA.COLS.length, 'ADDED BY THE LSA BOOKINGS APP', 'FFC8102E']]);
     S.groups.forEach(g => g.people.forEach(p => { const r = LSA.toRow(S, g, p).map(safeV); r[7] = r[7] ? new Date(r[7] + 'T00:00:00Z') : ''; const row = ws.addRow(r); row.getCell(8).numFmt = 'yyyy/mm/dd'; }));
     ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: Math.max(4, ws.rowCount), column: LSA.COLS.length } };
     const end = Math.max(4, ws.rowCount), D = []; S.groups.forEach(g => g.people.forEach(p => D.push(LSA.toRow(S, g, p)))); ws.getCell(1, 9).value = 'TOTAL (follows the filter)'; ws.getCell(1, 9).font = { name: 'Arial', size: 10, bold: true };
@@ -128,6 +161,6 @@ const Files = (() => {
     if (window.claude && window.claude.use) { const dl = await window.claude.use('downloads'); if (!dl) throw new Error('Downloads are not available in this view.'); await dl.save({ filename: name, data: blob }); return true; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
   }
-  return { read, readRsvp, xlsx, database, pdf, save };
+  return { read, readRsvp, xlsx, database, pack, pdf, save };
 })();
 if (typeof module !== 'undefined') module.exports = Files;
