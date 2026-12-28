@@ -61,3 +61,10 @@ main{padding:26px 0 60px}footer{background:var(--tint);padding:20px 0;font-size:
 @media(max-width:600px){.stk td:empty{display:none}.fixed{grid-template-columns:1fr 1fr;padding:12px 14px}.bar .wrap{flex-wrap:nowrap}.bar .nm{flex:1 1 0}.bar .nm b{font-size:18px}.bar:has(.acts .btn+.btn) .wrap{flex-wrap:wrap}.foot .tot{flex:1 1 100%;display:flex;align-items:baseline;gap:6px}.foot .tot b{font-size:21px}.foot .btn{flex:1;padding:8px 6px}.foot .lg{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 main.wrap{padding-top:28px;padding-bottom:54px}
+.ibtn{display:inline-flex;align-items:center;gap:9px;min-height:44px;min-width:44px;justify-content:center;background:none;border:0;padding:0;cursor:pointer;font-weight:700}.ibtn i{width:36px;height:36px;border-radius:50%;background:var(--yel);border:2px solid var(--ink);display:grid;place-items:center;font:700 21px Georgia,"Times New Roman",serif;color:var(--ink)}.ibtn.big{border:2px solid var(--ink);border-radius:30px;padding:3px 16px 3px 5px;background:#fff}.ibtn:hover i{background:var(--ink);color:var(--yel)}
+.ht{font-size:26px}.hs{list-style:none;counter-reset:s;padding:0;margin:0;display:grid;gap:13px}.hs li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:13px}.hs li::before{content:counter(s);grid-row:1/3;width:42px;height:42px;border-radius:50%;background:var(--red);color:#fff;font-weight:800;font-size:20px;display:grid;place-items:center}.hs b{font-size:18px}
+.note ul{margin:6px 0 0;padding-left:20px}.film video{width:100%;display:block;margin-top:10px;border-radius:6px;background:#000}.film summary,.hp summary{cursor:pointer;font-weight:700;padding:9px 0;min-height:44px}.film summary{color:var(--red)}.hp{border-bottom:1px solid var(--line)}.hp ol{margin:0 0 12px;padding-left:24px}
+@media(max-width:600px){.dlg{padding:8px}.dlg>div{padding:18px 16px;max-height:96vh}}
+.hs0{display:grid;background:var(--tint);padding:11px 14px;border-radius:8px}.hs0 b{font-size:18px}
+@media(max-width:600px){.bar:has(.acts .btn+.btn) .acts{flex:1 1 100%}}
+.btn:has(.lg){gap:0;white-space:pre}

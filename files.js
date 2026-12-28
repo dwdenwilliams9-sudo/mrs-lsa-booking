@@ -54,19 +54,24 @@ const Files = (() => {
     await xl(); const wb = new ExcelJS.Workbook(); wb.creator = 'MRS LSA Seat Booking'; const im = wb.addImage({ base64: await pic(spec.sfr), extension: spec.sfr ? 'jpeg' : 'png' });
     const blocks = spec.blocks.filter(b => b.cols); const used = {};
     blocks.forEach((b, bi) => {
-      let nm = (b.sheet || b.h || spec.title).replace(/[\\/?*[\]:]/g, ' ').slice(0, 28); if (used[nm]) nm += ' ' + (bi + 1); used[nm] = 1;
-      const ws = wb.addWorksheet(nm, { views: [{ state: 'frozen', ySplit: 6 }], pageSetup: { paperSize: 9, orientation: spec.orient || (b.cols.length > 7 ? 'landscape' : 'portrait'), fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '6:6', margins: { left: .3, right: .3, top: .4, bottom: .6, header: .2, footer: .3 } }, headerFooter: { oddFooter: '&L&8' + spec.title.replace(/&/g, '&&') + '&C&8Page &P of &N&R&8Printed &D' } });
+      let nm = (b.sheet || b.h || spec.title).replace(/[\\/?*[\]:]/g, ' ').slice(0, 28).trim(); if (used[nm]) nm += ' ' + (bi + 1); used[nm] = 1;
+      const ws = wb.addWorksheet(nm, { views: [{ state: 'frozen', ySplit: 6 }], pageSetup: { paperSize: 9, orientation: b.orient || spec.orient || (b.cols.length > 7 ? 'landscape' : 'portrait'), fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '6:6', margins: { left: .3, right: .3, top: .4, bottom: .6, header: .2, footer: .3 } }, headerFooter: { oddFooter: '&L&8' + (b.title || spec.title).replace(/&/g, '&&') + '&C&8Page &P of &N&R&8Printed &D' } });
       ws.addImage(im, { tl: { col: 0.1, row: 0.1 }, ext: { width: 78, height: 93 } }); ws.getRow(1).height = 26; ws.getRow(2).height = 21; ws.getRow(3).height = 16; ws.getRow(4).height = 16;
-      const c0 = Math.min(2, b.cols.length); ws.getCell(1, c0).value = { richText: brand }; ws.getCell(2, c0).value = spec.title + (b.h && b.h !== spec.title ? ': ' + b.h : ''); ws.getCell(2, c0).font = { name: 'Arial', size: 13, bold: true }; ws.getCell(3, c0).value = spec.sub || ''; ws.getCell(4, c0).value = 'Printed ' + stamp(); [3, 4].forEach(r => { ws.getCell(r, c0).font = { name: 'Arial', size: 9 }; });
+      const c0 = Math.min(2, b.cols.length); ws.getCell(1, c0).value = { richText: brand }; ws.getCell(2, c0).value = b.title || spec.title + (b.h && b.h !== spec.title ? ': ' + b.h : ''); ws.getCell(2, c0).font = { name: 'Arial', size: 13, bold: true }; ws.getCell(3, c0).value = b.sub != null ? b.sub : spec.sub || ''; ws.getCell(4, c0).value = 'Printed ' + stamp(); [3, 4].forEach(r => { ws.getCell(r, c0).font = { name: 'Arial', size: 9 }; });
       const hr = ws.getRow(6); b.cols.forEach((c, i) => { const q = hr.getCell(i + 1); q.value = c.t; q.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: RED } }; q.alignment = { wrapText: true, vertical: 'middle', horizontal: c.num ? 'center' : 'left' }; q.border = box; ws.getColumn(i + 1).width = Math.max(i ? 0 : 13, c.w || Math.min(38, Math.max(c.t.length * .7 + 3, ...b.rows.slice(0, 400).map(r => String(r[i] == null ? '' : r[i]).length + 2)))); });
       b.rows.concat(b.foot ? [b.foot] : []).forEach((r, ri) => { const row = ws.addRow(r.map(safeV)); const last = b.foot && ri === b.rows.length; b.cols.forEach((c, i) => { const q = row.getCell(i + 1); q.font = { name: 'Arial', size: 9, bold: last }; q.border = box; q.alignment = { vertical: 'top', horizontal: c.num ? 'center' : 'left', wrapText: !!c.wrap }; if (last) q.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2A8' } }; }); });
       if (b.rows.length) ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6 + b.rows.length, column: b.cols.length } };
     });
+    if (spec.db) dbSheets(wb, spec.db);
     return save(dlName(spec.file || spec.title) + '.xlsx', new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
   /** the whole database in the layout of the "Actual Data RSVP" sheet, extra fields to the right, plus the validation lists */
   async function database(S) {
-    await xl(); const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Actual Data RSVP', { views: [{ state: 'frozen', xSplit: 9, ySplit: 3, zoomScale: 90 }], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:3' }, headerFooter: { oddFooter: 'Page &P of &N' } });
+    await xl(); const wb = new ExcelJS.Workbook(); dbSheets(wb, S);
+    return save('MRS LSA Actual Data RSVP ' + LSA.today() + '.xlsx', new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  }
+  function dbSheets(wb, S) {
+    const ws = wb.addWorksheet('Actual Data RSVP', { views: [{ state: 'frozen', xSplit: 9, ySplit: 3, zoomScale: 90 }], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:3' }, headerFooter: { oddFooter: 'Page &P of &N' } });
     const W = [13.6, 16.7, 26.6, 22, 20.8, 18.3, 16, 14, 27.9, 10.9, 9.8, 10.4, 10, 8, 8, 6, 8.3, 10.3, 11.3, 7, 7.3, 3, 3, 13, 2, 7.3, 7.3, 7.3, 7.3, 7.3, 11, 2, 7.7, 7.7, 7.7, 7.7, 7.7, 11, 11, 16, 14]; LSA.COLS.forEach((c, i) => { ws.getColumn(i + 1).width = W[i] || 16; });
     const band = [[1, 9, 'ATTENDEE DETAILS RSVP RECEIVED', 'FFC8102E'], [10, 24, 'QUANTITY ATTENDEES RSVP RECEIVED', 'FF1A1A1A'], [26, 31, 'QUANTITY PROTO AWARDS', 'FFC8102E'], [33, 38, 'QUANTITY SFR AWARDS', 'FF8A5A00'], [39, 39, 'QTY TOTAL', 'FF1A1A1A'], [40, 40, 'AWARD TYPE', 'FF1A1A1A'], [41, 41, 'TABLE NUMBER ALLOCATED', 'FFC8102E'], [42, 44, 'CONFIRMATIONS FROM ATTENDEES', 'FF1A1A1A'], [45, 52, 'COST ANALYSIS', 'FF6B6B6B'], [53, LSA.COLS.length, 'ADDED BY THE MRS LSA SEAT BOOKING APP', 'FFC8102E']];
     ws.getCell(1, 1).value = 'Long Service Awards Data Sheet'; ws.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true }; ws.getCell(1, 10).value = 'ACTUAL';
@@ -76,7 +81,6 @@ const Files = (() => {
     ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: LSA.COLS.length } };
     ws.pageSetup.paperSize = 8; ws.pageSetup.printArea = 'A1:AO' + ws.rowCount;
     const vs = wb.addWorksheet('Validation Lists'), L = S.meta.lists, n = Math.max(L.regions.length, L.teams.length, LSA.OCC.length); vs.addRow(['Station', 'Region', 'Event', 'Event Date', 'Host Mine', 'Teams', 'Assigned Region', 'Occupation', 'Award Category']); for (let i = 0; i < n; i++) { const r = L.regions[i] || {}, t = L.teams[i] || {}; vs.addRow([L.stations[i], r.r, r.e, r.d, r.h, t.t, t.r, LSA.OCC[i], LSA.AW[i]].map(x => x || '')); } vs.getRow(1).font = { bold: true }; for (let i = 1; i < 10; i++) vs.getColumn(i).width = 24;
-    return save('MRS LSA Actual Data RSVP ' + LSA.today() + '.xlsx', new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
 
   /* ---- PDF ---- */

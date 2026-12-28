@@ -1,7 +1,7 @@
 /* MRS LSA Seat Booking – offline shell. The latest version is fetched when online; with no internet, or when it does not answer within
    5 seconds, the screens open from this device. Bookings are never kept here – they go to the Google Sheet. */
-const VERSION = 2;
-const CORE = ['index.html', 'app.css', 'config.js', 'core.js', 'files.js', 'backend.js', 'app.js', 'manifest.webmanifest', 'assets/mrs-badge.png', 'assets/sfr-badge.jpg', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/apple-touch-icon.png', 'assets/favicon-32.png', 'vendor/exceljs.min.js', 'vendor/fflate.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js'];
+const VERSION = 4;
+const CORE = ['index.html', 'app.css', 'config.js', 'core.js', 'help.js', 'files.js', 'backend.js', 'app.js', 'manifest.webmanifest', 'assets/mrs-badge.png', 'assets/sfr-badge.jpg', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/apple-touch-icon.png', 'assets/favicon-32.png', 'vendor/exceljs.min.js', 'vendor/fflate.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js'];
 // Offline store of this app only. It is kept in this app's own database, not in the shared browser cache:
 // all apps on this web address share that cache, and another app's update could empty it.
 const DBN = 'offline ' + new URL(self.registration.scope).pathname;
@@ -20,7 +20,7 @@ self.addEventListener('install', e => e.waitUntil(Promise.all(CORE.map(save1)).t
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== 'GET' || !(own(u) || font(u))) return;                     // saves, logins and everything else go straight to the network
+  if (r.method !== 'GET' || !(own(u) || font(u)) || u.pathname.includes('/videos/')) return;                     // saves, logins and everything else go straight to the network
   const k = keyOf(u);
   e.respondWith((async () => {
     const hit = await getF(k);
