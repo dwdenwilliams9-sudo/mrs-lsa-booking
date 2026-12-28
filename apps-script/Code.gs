@@ -310,16 +310,17 @@ var LSA = (function () {
     const fix = (q, p) => { seen[q.id] = 1; const k = JSON.parse(JSON.stringify(q)); k.keep = q.seats.slice(); k.t = q.seats[0][0]; if (q.partner !== 'Yes' && p && p.partner === 'Yes') { k.partner = 'Yes'; k.diet2 = dietOk(p.diet2); } return k; };
     const out = people.map(p => o[p.id] ? fix(o[p.id], p) : p); Object.keys(o).forEach(id => { if (!seen[id]) out.push(fix(o[id])); }); return out;
   }
-  /* ---------- the same person booked twice ----------
-     Same name and surname, same team / mine, same date and already confirmed: refused. Same name at the same event with another team: only flagged. */
+  /* ---------- duplicated bookings ----------
+     Every name is checked against the whole database: all teams, all events, booked or only on a list.
+     Same name and surname, same team / mine, same date and already confirmed: refused. Anywhere else in the database: flagged only. */
   const nkey = p => { const f = x => String(x == null ? '' : x).normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''); return f(p.name) && f(p.sur) ? f(p.name) + '|' + f(p.sur) : ''; };
   function twins(S, g, people) {
     const date = evOf(S, g.ev).date, had = {}, out = [], want = {}; g.people.forEach(p => { if (g.status === 'booked' && (p.seats || []).length) had[p.id] = nkey(p); });
     people.forEach((p, i) => { const k = nkey(p); if (k && p.att !== 'No' && had[p.id] !== k) (want[k] = want[k] || []).push({ i, p }); });
-    S.groups.forEach(x => { if (x.id === g.id || x.status !== 'booked' || evOf(S, x.ev).date !== date) return; x.people.forEach(q => { const w = (q.seats || []).length && want[nkey(q)]; if (w) w.forEach(z => out.push({ id: z.p.id, i: z.i, w: fullName(z.p), kind: key(x.team) === key(g.team) ? 'same' : 'other', team: x.team, ev: evOf(S, x.ev).name, t: tabs(q) })); }); });
+    S.groups.forEach(x => { if (x.id === g.id) return; const e = evOf(S, x.ev); x.people.forEach(q => { const w = want[nkey(q)]; if (!w) return; const b = x.status === 'booked' && (q.seats || []).length; if (!b && q.att === 'No') return; w.forEach(z => out.push({ id: z.p.id, i: z.i, w: fullName(z.p), kind: !b ? 'listed' : e.date === date && key(x.team) === key(g.team) ? 'same' : 'other', team: x.team, ev: e.name, t: b ? tabs(q) : '' })); }); });
     return out;
   }
-  const twinMsg = x => x.w + ' is already booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + '. The same person cannot be booked twice. If this is another person with the same name, add a second name or an initial.';
+  const twinMsg = x => x.w + ' is already booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + '. Duplicated bookings of the same person are not allowed. If this is another person with the same name, add a second name or an initial.';
   function checkPeople(S, g, people, admin) {
     const er = [], lim = limitOf(S, g), go = people.filter(p => p.att === 'Yes');
     const nm = {};
@@ -334,7 +335,7 @@ var LSA = (function () {
       if (p.alt && !cellOk(p.alt)) add('alt', phoneMsg(p.alt, 'other'));
       if (p.email && !mailOk(p.email)) add('email', 'Check the email address.');
       if (OCC.indexOf(p.occ) < 0) add('occ', 'Choose the occupation from the list.');
-      const k = key(p.name) + '|' + key(p.sur); if (p.name && nm[k]) add('name', w + ' is on this booking twice.'); nm[k] = 1;
+      const k = key(p.name) + '|' + key(p.sur); if (p.name && nm[k]) add('name', w + ' is duplicated on this booking.'); nm[k] = 1;
     });
     if (S.groups) twins(S, g, go).filter(x => x.kind === 'same').forEach(x => er.push({ id: x.id, i: people.findIndex(p => p.id === x.id), f: 'name', w: x.w, m: twinMsg(x) }));
     if (!go.length) er.push({ f: 'team', m: 'Nobody is marked as attending.' });
@@ -344,9 +345,10 @@ var LSA = (function () {
 
   /* ---------- exceptions for the administrators to check ---------- */
   const EXK = {   // heading, what to do, group
-    same: ['Same name twice in one team / mine', 'The same name and surname is on the list of this team / mine more than once for the same event. The app refuses a second confirmed booking. Take the double entry off the list.', 0],
-    other: ['Same name booked with two teams', 'The same name and surname has a seat with different teams at the same event. It can be two people. Check it with the captains.', 0],
-    multi: ['Booked at more than one event', 'The same name and surname has seats at different events.', 0],
+    same: ['Duplicated name in one team / mine', 'The same name and surname is duplicated on the lists of this team / mine for the same event. The app refuses a duplicated confirmed booking. Take the extra entry off the list.', 0],
+    other: ['Duplicated name, different teams at one event', 'The same name and surname has a seat with different teams at the same event. It can be two people. Check it with the captains.', 0],
+    multi: ['Booked at more than one event', 'The same name and surname has seats at different events. This is in order for MRS staff who attend several evenings.', 0],
+    list: ['Duplicated name in the database, not all booked', 'The same name and surname is on the lists of different teams or events, and is not booked everywhere yet. Check it before the captains book.', 0],
     cell: ['One cellular number, different names', 'People with different names in different teams were booked at the same event with the same cellular number. It can be one person whose name was spelled in two ways.', 0],
     aw: ['Award recipients not booked yet', 'These people receive a long service award this year and have no seat yet.', 1],
     awno: ['Award recipients not attending', 'These award recipients are marked as not attending. Arrange how they receive their award.', 1],
@@ -366,6 +368,7 @@ var LSA = (function () {
       L.forEach(x => { const t = x.g.ev + ':' + key(x.g.team); (by[t] = by[t] || []).push(x); if (x.n) (ev[x.g.ev] = ev[x.g.ev] || []).push(x); });
       Object.keys(by).forEach(t => { if (by[t].length > 1) dup('same', t + ':' + k, by[t], by[t].map(seat).join('; ')); });
       Object.keys(ev).forEach(e => { const T = new Set(ev[e].map(x => key(x.g.team))); if (T.size > 1) dup('other', e + ':' + k, ev[e], ev[e].map(seat).join('; ')); });
+      if (Object.keys(by).length > 1 && L.some(x => !x.n)) dup('list', k, L, L.map(x => evOf(S, x.g.ev).name + ': ' + seat(x)).join('; '));
       if (Object.keys(ev).length > 1) dup('multi', Object.keys(ev).sort().join('+') + ':' + k, L.filter(x => x.n), L.filter(x => x.n).map(x => evOf(S, x.g.ev).name + ': ' + seat(x)).join('; '));
     });
     Object.keys(ph).sort().forEach(k => { const L = ph[k]; if (new Set(L.map(x => nkey(x.p))).size > 1 && new Set(L.map(x => key(x.g.team))).size > 1) dup('cell', k, L, L[0].p.cell.replace(/^\+27/, '0') + ': ' + L.map(x => fullName(x.p) + ' (' + x.g.team + ')').join('; ')); });
@@ -507,7 +510,7 @@ var LSA = (function () {
     if (!g.ref) { const u = {}; S.groups.forEach(x => { if (x.ref) u[x.ref] = 1; }); let c; do { c = 'LSA-' + g.type + Array.from({ length: 5 }, () => ABC[Math.floor(R.env.rnd() * ABC.length)]).join(''); } while (u[c]); g.ref = c; }
     g.at = R.now; g.by = R.who; const n = people.reduce((a, p) => a + p.seats.length, 0), tb = []; people.forEach(p => p.seats.forEach(s => { if (tb.indexOf(s[0]) < 0) tb.push(s[0]); })); tb.sort((a, b) => a - b);
     log(R, more ? 'More seats booked' : was ? 'Confirmed booking changed' : 'Booking confirmed', g, (more ? (n - had) + ' more seats, now ' : '') + n + ' seats, table ' + tb.join(', ') + (why ? '. Reason: ' + why : '') + (d.length ? '. ' + d.join('; ') : ''));
-    flag.forEach(x => log(R, 'Same name booked twice: please check', g, x.w + ' is also booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + '. See the Exceptions tab'));
+    flag.forEach(x => log(R, 'Possible duplicated booking: please check', g, x.w + ' is also booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + '. See the Exceptions tab'));
     R.mail = { g, was }; return n;
   }
   const A = {   // administrators only
