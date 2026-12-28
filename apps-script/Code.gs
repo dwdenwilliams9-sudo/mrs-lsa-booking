@@ -1,5 +1,5 @@
 /**
- * MRS LSA Seat Booking – server (Google Apps Script, attached to the private Google Sheet).
+ * LSA Bookings – server (Google Apps Script, attached to the private Google Sheet).
  * The app on GitHub Pages sends requests here. Nothing is returned without a valid access code.
  * Tabs: Actual Data RSVP (all people and bookings), Teams and Codes, Reserved Seats, Audit Trail, Administrators, Settings.
  * This file is built from core.js (the booking rules) and _head.gs (the sheet storage).
@@ -9,13 +9,13 @@ const H_G = ['Team ID', 'Access Code', 'Type (R, S or G)', 'Captain Number', 'Te
 const H_B = ['Event ID', 'Table', 'Seat', 'Reserved For'], H_A = ['Date and Time', 'Person', 'Role', 'Action', 'Team / Mine', 'Event', 'Reference', 'Details'], H_M = ['Name', 'Email', 'Access Code', 'Active', 'Rights'], H_S = ['Key', 'Value'];
 const FIRST = 4;   // first data row on the RSVP tab: rows 1 to 3 are the headings, as in the original workbook
 
-function onOpen() { SpreadsheetApp.getUi().createMenu('MRS LSA').addItem('Set up / repair the tabs', 'setup').addToUi(); }
+function onOpen() { SpreadsheetApp.getUi().createMenu('LSA Bookings').addItem('Set up / repair the tabs', 'setup').addToUi(); }
 /** Run once from the Apps Script editor. Safe to run again: it never clears data. */
 function setup() {
   // A script opened from the Sheet finds it by itself. A stand-alone script needs a first line: const MY_SHEET_ID = 'the ID from the address of the Sheet';
   const b = typeof MY_SHEET_ID === 'string' ? SpreadsheetApp.openById(MY_SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); PropertiesService.getScriptProperties().setProperty('SHEET_ID', b.getId()); b.setSpreadsheetTimeZone(TZ);
   const mk = function (n, h, row) { let s = b.getSheetByName(n); if (!s) s = b.insertSheet(n); if (s.getMaxColumns() < h.length) s.insertColumnsAfter(s.getMaxColumns(), h.length - s.getMaxColumns()); s.getRange(row, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#c8102e').setFontColor('#ffffff').setWrap(true); s.setFrozenRows(row); return s; };
-  const p = mk(T_P, LSA.COLS, 3); p.getRange(1, 1).setValue('Long Service Awards Data Sheet - kept by the MRS LSA Seat Booking app').setFontWeight('bold').setFontSize(14); textCols(p);
+  const p = mk(T_P, LSA.COLS, 3); p.getRange(1, 1).setValue('Long Service Awards Data Sheet - kept by the LSA Bookings app').setFontWeight('bold').setFontSize(14); textCols(p);
   mk(T_G, H_G, 1).getRange('A:O').setNumberFormat('@'); mk(T_B, H_B, 1); mk(T_A, H_A, 1).getRange('A:H').setNumberFormat('@'); mk(T_S, H_S, 1).getRange('A:B').setNumberFormat('@');
   const m = mk(T_M, H_M, 1); m.getRange('A:E').setNumberFormat('@');
   const env = envNow(), S = LSA.newState();
@@ -29,7 +29,7 @@ function setup() {
 function textCols(p) { [[1, 9], [40, 2], [53, LSA.COLS.length - 52]].forEach(function (c) { p.getRange(FIRST, c[0], p.getMaxRows() - FIRST + 1, c[1]).setNumberFormat('@'); }); }
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return out({ ok: true, app: 'MRS LSA Seat Booking' }); }
+function doGet() { return out({ ok: true, app: 'LSA Bookings' }); }
 function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd, ms: d.getTime() }; }
 let pool = []; function rnd() { if (!pool.length) { const h = Utilities.getUuid().replace(/-/g, ''); pool = [parseInt(h.slice(0, 8), 16), parseInt(h.slice(24, 32), 16)]; } return pool.pop() / 4294967296; }
 
@@ -104,10 +104,10 @@ function sendMail(b, S, m, env) {
   addAudit(b, [{ at: env.now, who: m.who, role: m.role, act: sent ? 'Confirmation email sent' : 'Confirmation email not sent', team: LSA.groupName(m.g), ev: LSA.evOf(S, m.g.ev).name, ref: m.g.ref, det: det }]); return { to: m.to, sent: sent };
 }
 /** Run once from the editor (choose testMail) to give permission for confirmation emails and to test them. */
-function testMail() { MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'MRS LSA Seat Booking: test', body: 'Confirmation emails work.' }); }
+function testMail() { MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'LSA Bookings: test', body: 'Confirmation emails work.' }); }
 
 /* ===================== booking rules (core.js) ===================== */
-/* MRS LSA Seat Booking – booking engine. The same rules run in the browser (Claude copy) and on the
+/* LSA Bookings – booking engine. The same rules run in the browser (Claude copy) and on the
    Google Sheet server (apps-script/Code.gs is this file plus the sheet storage). No personal data in here. */
 var LSA = (function () {
   'use strict';
@@ -116,6 +116,7 @@ var LSA = (function () {
   const TYPES = { R: 'Proto (RTM)', S: 'SFR', G: 'Management and guests' };
   const TABLES = 100, SEATS = 10;
   /* the one official wording about changes, used on every screen, in the email and on the confirmation */
+  const LIMITS = 'Limits apply to your bookings. They can only be amended by your MRS Rescue Station Manager, so please contact him or her.';
   const RULE = m => 'Only ' + m + ' can then evaluate and effect changes, upon special request and in good time. Bookings cannot be cancelled within 30 days of the event date.';
   const MAIL = 'admin@minesrescue.co.za';
   const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no I, O, 0 or 1, so a code cannot be misread
@@ -260,7 +261,7 @@ var LSA = (function () {
       const k = key(p.name) + '|' + key(p.sur); if (p.name && nm[k]) add('name', w + ' is on this booking twice.'); nm[k] = 1;
     });
     if (!go.length) er.push({ f: 'team', m: 'Nobody is marked as attending.' });
-    if (lim && go.length > lim) er.push({ f: 'team', m: go.length + ' members are attending, but the most your team may bring is ' + lim + ' members plus partners (' + lim * 2 + ' seats). Only your MRS Rescue Station Manager can have this changed, so please contact him or her.' });
+    if (lim && go.length > lim) er.push({ f: 'team', m: 'Your team is over its limit. ' + (admin ? 'Open the team on Bookings to see or change its limit.' : LIMITS) });
     return er;
   }
 
@@ -402,6 +403,8 @@ var LSA = (function () {
       R.ch.blocks[ev] = 1; log(R, a.on ? 'Seats reserved' : 'Seats released', null, evOf(R.S, ev).name + ', table ' + Object.keys(ts).join(', ') + ': ' + n + ' seats' + (a.on ? ' (' + why + ')' : '') + (k ? '. ' + k + ' seats that are booked, or being booked now, were left alone' : '')); return { n, skipped: k };
     },
     code: (R, a) => { const g = gOf(R, a.id); if (g.type === 'G') throw new Error('Management and guest bookings are made by the administrators, so they have no access code.'); const had = !!g.code; g.code = newCode(R.S, g.type, R.env); if (!g.lead && g.people.length) g.lead = (g.people.find(p => /vice/i.test(p.occ)) || g.people[0]).id; R.ch.g[g.id] = 1; log(R, had ? 'Access code replaced' : 'Access code made', g, 'For ' + fullName(captain(g))); },
+    /* the one event for which this team, and so its access code, may book */
+    event: (R, a) => { const g = gOf(R, a.id), e = R.S.meta.events.find(x => x.id === a.ev); if (!e) throw new Error('Choose the event.'); if (g.status === 'booked') throw new Error('This booking is confirmed. Cancel it first, then change the event.'); if (g.ev === e.id) return; const o = evOf(R.S, g.ev).name; freeHolds(R, g); g.people.forEach(p => { p.seats = []; }); g.ev = e.id; R.ch.g[g.id] = 1; log(R, 'Event of the team changed', g, o + ' to ' + e.name); },
     limit: (R, a) => { const g = gOf(R, a.id), n = Math.max(0, Math.min(200, Math.floor(Number(a.n)) || 0)); log(R, 'Seat limit changed', g, (limitOf(R.S, g) || 'none') + ' to ' + (n || R.S.meta.lim[g.type] || 'none') + ' members'); g.limit = n; R.ch.g[g.id] = 1; },
     lead: (R, a) => { const g = gOf(R, a.id), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); g.lead = p.id; R.ch.g[g.id] = 1; log(R, 'Team contact changed', g, fullName(p)); },
     move: (R, a) => { const g = gOf(R, a.id), h = gOf(R, a.to), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); if (g.status === 'booked' || h.status === 'booked') throw new Error('One of these teams has a confirmed booking. Cancel or change the booking first.'); if (p.id === g.lead) throw new Error('The team contact cannot be moved.'); g.people = g.people.filter(x => x !== p); h.people.push(p); R.ch.g[g.id] = R.ch.g[h.id] = 1; log(R, 'Person moved to another team', h, fullName(p)); },
@@ -452,6 +455,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + '\n\nMines Rescue Services South Africa' };
   }
-  return { RULE, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { RULE, LIMITS, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;

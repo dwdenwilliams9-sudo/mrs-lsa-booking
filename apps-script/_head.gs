@@ -1,5 +1,5 @@
 /**
- * MRS LSA Seat Booking – server (Google Apps Script, attached to the private Google Sheet).
+ * LSA Bookings – server (Google Apps Script, attached to the private Google Sheet).
  * The app on GitHub Pages sends requests here. Nothing is returned without a valid access code.
  * Tabs: Actual Data RSVP (all people and bookings), Teams and Codes, Reserved Seats, Audit Trail, Administrators, Settings.
  * This file is built from core.js (the booking rules) and _head.gs (the sheet storage).
@@ -9,13 +9,13 @@ const H_G = ['Team ID', 'Access Code', 'Type (R, S or G)', 'Captain Number', 'Te
 const H_B = ['Event ID', 'Table', 'Seat', 'Reserved For'], H_A = ['Date and Time', 'Person', 'Role', 'Action', 'Team / Mine', 'Event', 'Reference', 'Details'], H_M = ['Name', 'Email', 'Access Code', 'Active', 'Rights'], H_S = ['Key', 'Value'];
 const FIRST = 4;   // first data row on the RSVP tab: rows 1 to 3 are the headings, as in the original workbook
 
-function onOpen() { SpreadsheetApp.getUi().createMenu('MRS LSA').addItem('Set up / repair the tabs', 'setup').addToUi(); }
+function onOpen() { SpreadsheetApp.getUi().createMenu('LSA Bookings').addItem('Set up / repair the tabs', 'setup').addToUi(); }
 /** Run once from the Apps Script editor. Safe to run again: it never clears data. */
 function setup() {
   // A script opened from the Sheet finds it by itself. A stand-alone script needs a first line: const MY_SHEET_ID = 'the ID from the address of the Sheet';
   const b = typeof MY_SHEET_ID === 'string' ? SpreadsheetApp.openById(MY_SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); PropertiesService.getScriptProperties().setProperty('SHEET_ID', b.getId()); b.setSpreadsheetTimeZone(TZ);
   const mk = function (n, h, row) { let s = b.getSheetByName(n); if (!s) s = b.insertSheet(n); if (s.getMaxColumns() < h.length) s.insertColumnsAfter(s.getMaxColumns(), h.length - s.getMaxColumns()); s.getRange(row, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#c8102e').setFontColor('#ffffff').setWrap(true); s.setFrozenRows(row); return s; };
-  const p = mk(T_P, LSA.COLS, 3); p.getRange(1, 1).setValue('Long Service Awards Data Sheet - kept by the MRS LSA Seat Booking app').setFontWeight('bold').setFontSize(14); textCols(p);
+  const p = mk(T_P, LSA.COLS, 3); p.getRange(1, 1).setValue('Long Service Awards Data Sheet - kept by the LSA Bookings app').setFontWeight('bold').setFontSize(14); textCols(p);
   mk(T_G, H_G, 1).getRange('A:O').setNumberFormat('@'); mk(T_B, H_B, 1); mk(T_A, H_A, 1).getRange('A:H').setNumberFormat('@'); mk(T_S, H_S, 1).getRange('A:B').setNumberFormat('@');
   const m = mk(T_M, H_M, 1); m.getRange('A:E').setNumberFormat('@');
   const env = envNow(), S = LSA.newState();
@@ -29,7 +29,7 @@ function setup() {
 function textCols(p) { [[1, 9], [40, 2], [53, LSA.COLS.length - 52]].forEach(function (c) { p.getRange(FIRST, c[0], p.getMaxRows() - FIRST + 1, c[1]).setNumberFormat('@'); }); }
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return out({ ok: true, app: 'MRS LSA Seat Booking' }); }
+function doGet() { return out({ ok: true, app: 'LSA Bookings' }); }
 function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd, ms: d.getTime() }; }
 let pool = []; function rnd() { if (!pool.length) { const h = Utilities.getUuid().replace(/-/g, ''); pool = [parseInt(h.slice(0, 8), 16), parseInt(h.slice(24, 32), 16)]; } return pool.pop() / 4294967296; }
 
@@ -104,6 +104,6 @@ function sendMail(b, S, m, env) {
   addAudit(b, [{ at: env.now, who: m.who, role: m.role, act: sent ? 'Confirmation email sent' : 'Confirmation email not sent', team: LSA.groupName(m.g), ev: LSA.evOf(S, m.g.ev).name, ref: m.g.ref, det: det }]); return { to: m.to, sent: sent };
 }
 /** Run once from the editor (choose testMail) to give permission for confirmation emails and to test them. */
-function testMail() { MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'MRS LSA Seat Booking: test', body: 'Confirmation emails work.' }); }
+function testMail() { MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'LSA Bookings: test', body: 'Confirmation emails work.' }); }
 
 /* ===================== booking rules (core.js) ===================== */

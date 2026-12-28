@@ -1,4 +1,4 @@
-/* MRS LSA Seat Booking – booking engine. The same rules run in the browser (Claude copy) and on the
+/* LSA Bookings – booking engine. The same rules run in the browser (Claude copy) and on the
    Google Sheet server (apps-script/Code.gs is this file plus the sheet storage). No personal data in here. */
 var LSA = (function () {
   'use strict';
@@ -7,6 +7,7 @@ var LSA = (function () {
   const TYPES = { R: 'Proto (RTM)', S: 'SFR', G: 'Management and guests' };
   const TABLES = 100, SEATS = 10;
   /* the one official wording about changes, used on every screen, in the email and on the confirmation */
+  const LIMITS = 'Limits apply to your bookings. They can only be amended by your MRS Rescue Station Manager, so please contact him or her.';
   const RULE = m => 'Only ' + m + ' can then evaluate and effect changes, upon special request and in good time. Bookings cannot be cancelled within 30 days of the event date.';
   const MAIL = 'admin@minesrescue.co.za';
   const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no I, O, 0 or 1, so a code cannot be misread
@@ -151,7 +152,7 @@ var LSA = (function () {
       const k = key(p.name) + '|' + key(p.sur); if (p.name && nm[k]) add('name', w + ' is on this booking twice.'); nm[k] = 1;
     });
     if (!go.length) er.push({ f: 'team', m: 'Nobody is marked as attending.' });
-    if (lim && go.length > lim) er.push({ f: 'team', m: go.length + ' members are attending, but the most your team may bring is ' + lim + ' members plus partners (' + lim * 2 + ' seats). Only your MRS Rescue Station Manager can have this changed, so please contact him or her.' });
+    if (lim && go.length > lim) er.push({ f: 'team', m: 'Your team is over its limit. ' + (admin ? 'Open the team on Bookings to see or change its limit.' : LIMITS) });
     return er;
   }
 
@@ -293,6 +294,8 @@ var LSA = (function () {
       R.ch.blocks[ev] = 1; log(R, a.on ? 'Seats reserved' : 'Seats released', null, evOf(R.S, ev).name + ', table ' + Object.keys(ts).join(', ') + ': ' + n + ' seats' + (a.on ? ' (' + why + ')' : '') + (k ? '. ' + k + ' seats that are booked, or being booked now, were left alone' : '')); return { n, skipped: k };
     },
     code: (R, a) => { const g = gOf(R, a.id); if (g.type === 'G') throw new Error('Management and guest bookings are made by the administrators, so they have no access code.'); const had = !!g.code; g.code = newCode(R.S, g.type, R.env); if (!g.lead && g.people.length) g.lead = (g.people.find(p => /vice/i.test(p.occ)) || g.people[0]).id; R.ch.g[g.id] = 1; log(R, had ? 'Access code replaced' : 'Access code made', g, 'For ' + fullName(captain(g))); },
+    /* the one event for which this team, and so its access code, may book */
+    event: (R, a) => { const g = gOf(R, a.id), e = R.S.meta.events.find(x => x.id === a.ev); if (!e) throw new Error('Choose the event.'); if (g.status === 'booked') throw new Error('This booking is confirmed. Cancel it first, then change the event.'); if (g.ev === e.id) return; const o = evOf(R.S, g.ev).name; freeHolds(R, g); g.people.forEach(p => { p.seats = []; }); g.ev = e.id; R.ch.g[g.id] = 1; log(R, 'Event of the team changed', g, o + ' to ' + e.name); },
     limit: (R, a) => { const g = gOf(R, a.id), n = Math.max(0, Math.min(200, Math.floor(Number(a.n)) || 0)); log(R, 'Seat limit changed', g, (limitOf(R.S, g) || 'none') + ' to ' + (n || R.S.meta.lim[g.type] || 'none') + ' members'); g.limit = n; R.ch.g[g.id] = 1; },
     lead: (R, a) => { const g = gOf(R, a.id), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); g.lead = p.id; R.ch.g[g.id] = 1; log(R, 'Team contact changed', g, fullName(p)); },
     move: (R, a) => { const g = gOf(R, a.id), h = gOf(R, a.to), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); if (g.status === 'booked' || h.status === 'booked') throw new Error('One of these teams has a confirmed booking. Cancel or change the booking first.'); if (p.id === g.lead) throw new Error('The team contact cannot be moved.'); g.people = g.people.filter(x => x !== p); h.people.push(p); R.ch.g[g.id] = R.ch.g[h.id] = 1; log(R, 'Person moved to another team', h, fullName(p)); },
@@ -343,6 +346,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + '\n\nMines Rescue Services South Africa' };
   }
-  return { RULE, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { RULE, LIMITS, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
