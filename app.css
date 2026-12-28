@@ -114,3 +114,4 @@ main .vids{margin:34px 0 0}.login .vids:not(:has(.vid+.vid)) .vid{grid-template-
 
 :root{--open:#e0342f;--bkd:#15803d}.sumbar{display:flex;height:22px;border-radius:6px;overflow:hidden;background:#eee6dc}.sumbar i{display:block}.sumbar i:nth-child(1){background:var(--bkd)}.sumbar i:nth-child(2){background:var(--open)}.sumbar i:nth-child(3){background:var(--amber)}.pp.lkd{background:#edf8f1;padding-left:12px;padding-right:12px;border-radius:8px}.br .tr i{background:var(--bkd)}
 .kpi{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+tr.sec td{background:#2b1015;color:#ffe9a8;font-weight:700}
