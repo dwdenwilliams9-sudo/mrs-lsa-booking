@@ -270,7 +270,7 @@
       add(dashSpec(), ['Dashboard events', 'Dashboard awards', 'Seats by occupation', 'Seats by station', 'Seats by region', 'Seats by team']);
       tab = 'plan'; evs().forEach(e => { mapEv = e.id; add(spec(), ['Plan ' + e.name]); }); tab = 'book'; add(spec(), ['Bookings']);
       listKind = 'all'; list = 'att'; const all = listSpec(); all.title += ', everyone in the database'; listKind = ''; const con = listSpec(); con.title += ', confirmed bookings'; add(con, ['Attendees confirmed']); add(all, ['Attendees all']);
-      list = 'tab'; add(listSpec(), ['Seating by table']); listKind = 'all'; list = 'aw'; add(listSpec(), ['Award recipients']); list = 'out'; add(listSpec(), ['Still to book']); if (!ro()) add(codeSpec(), ['Access codes']); tab = 'audit'; add(spec(), ['Audit trail']); tab = 'set'; add(spec(), ['Settings events', 'Settings regions', 'Settings teams']);
+      list = 'tab'; add(listSpec(), ['Seating by table']); listKind = 'all'; list = 'aw'; add(listSpec(), ['Award recipients']); list = 'out'; add(listSpec(), ['Seats not booked yet']); if (!ro()) add(codeSpec(), ['Access codes']); tab = 'audit'; add(spec(), ['Audit trail']); tab = 'set'; add(spec(), ['Settings events', 'Settings regions', 'Settings teams']);
       spec0 = { title: 'LSA Bookings Excel pack', file: 'LSA Bookings Excel pack ' + L.today(), blocks: B, db: S() };
     } finally { [F, tab, list, awf, listKind, mapEv, aq] = keep; }
     try { await Files.xlsx(spec0); } finally { off(); }
