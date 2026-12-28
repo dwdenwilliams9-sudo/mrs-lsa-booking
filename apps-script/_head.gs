@@ -30,12 +30,20 @@ function textCols(p) { [[1, 9], [40, 2], [53, LSA.COLS.length - 52]].forEach(fun
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return out({ ok: true, app: 'LSA Bookings' }); }
+/** The page behind the QR code. No access code: it gives a name, team, event and table only, for confirmed bookings, and slows down anyone who asks too much. */
+function findTable(req, cache) {
+  const d = 'q' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), m = 'qa' + Math.floor(Date.now() / 60000), a = Number(cache.get(d)) || 0, all = Number(cache.get(m)) || 0;
+  if (a >= 80 || all >= 500) return out({ ok: false, code: 'WAIT', error: 'Many people are searching at this moment. Please wait a minute and try again, or ask the MRS staff.' });
+  cache.put(d, String(a + 1), 600); cache.put(m, String(all + 1), 120);
+  try { return out({ ok: true, data: LSA.find(loadState(SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')), false), String(req.q || '').slice(0, 80), envNow().today) }); } catch (x) { return out({ ok: false, code: '', error: 'The search did not work. Please try again.' }); }
+}
 function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd, ms: d.getTime() }; }
 let pool = []; function rnd() { if (!pool.length) { const h = Utilities.getUuid().replace(/-/g, ''); pool = [parseInt(h.slice(0, 8), 16), parseInt(h.slice(24, 32), 16)]; } return pool.pop() / 4294967296; }
 
 function doPost(e) {
   const cache = CacheService.getScriptCache(); let req = {};
   try { req = JSON.parse(e.postData.contents); } catch (x) { return out({ ok: false, error: 'Unknown request.' }); }
+  if (req.fn === 'find') return findTable(req, cache);
   const dev = 'f' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), bad = Number(cache.get(dev)) || 0, all = Number(cache.get('fails')) || 0;
   if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za.' });
   if (all > 60) Utilities.sleep(3000);   // slows down anyone trying many codes
@@ -100,7 +108,7 @@ function commit(b, S, ch) {
 function addAudit(b, a) { const s = b.getSheetByName(T_A); a.forEach(function (x) { s.appendRow([x.at, x.who, x.role, x.act, x.team, x.ev, x.ref, x.det].map(function (v) { return plain(v); })); }); }
 function readAudit(b) { const s = b.getSheetByName(T_A), l = s.getLastRow(), n = Math.min(4000, l - 1); return n < 1 ? [] : s.getRange(l - n + 1, 1, n, 8).getValues().reverse().map(function (r) { const at = r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0]); return { at: at, who: String(r[1]), role: String(r[2]), act: String(r[3]), team: String(r[4]), ev: String(r[5]), ref: String(r[6]), det: String(r[7]) }; }); }
 function sendMail(b, S, m, env) {
-  let sent = false, det = 'No email address on the booking'; if (m.to) { try { MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, name: 'Mines Rescue Services', replyTo: S.meta.contact }); sent = true; det = 'To ' + m.to; } catch (x) { det = 'Could not be sent to ' + m.to + ': ' + String(x.message || x).slice(0, 200); } }
+  let sent = false, det = 'No email address on the booking'; if (m.to) { try { MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, htmlBody: '<div style="font:15px/1.5 Arial,sans-serif;color:#1a1a1a">' + m.body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>') + '<br><br><a href="' + LSA.FIND + '"><img src="' + LSA.FIND.replace('find.html', 'assets/qr-table.png') + '" width="220" alt="QR code: find my table"></a></div>', name: 'Mines Rescue Services', replyTo: S.meta.contact }); sent = true; det = 'To ' + m.to; } catch (x) { det = 'Could not be sent to ' + m.to + ': ' + String(x.message || x).slice(0, 200); } }
   addAudit(b, [{ at: env.now, who: m.who, role: m.role, act: sent ? 'Confirmation email sent' : 'Confirmation email not sent', team: LSA.groupName(m.g), ev: LSA.evOf(S, m.g.ev).name, ref: m.g.ref, det: det }]); return { to: m.to, sent: sent };
 }
 /** Run once from the editor (choose testMail) to give permission for confirmation emails and to test them. */

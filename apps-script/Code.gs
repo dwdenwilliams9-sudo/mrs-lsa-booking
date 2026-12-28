@@ -30,12 +30,20 @@ function textCols(p) { [[1, 9], [40, 2], [53, LSA.COLS.length - 52]].forEach(fun
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return out({ ok: true, app: 'LSA Bookings' }); }
+/** The page behind the QR code. No access code: it gives a name, team, event and table only, for confirmed bookings, and slows down anyone who asks too much. */
+function findTable(req, cache) {
+  const d = 'q' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), m = 'qa' + Math.floor(Date.now() / 60000), a = Number(cache.get(d)) || 0, all = Number(cache.get(m)) || 0;
+  if (a >= 80 || all >= 500) return out({ ok: false, code: 'WAIT', error: 'Many people are searching at this moment. Please wait a minute and try again, or ask the MRS staff.' });
+  cache.put(d, String(a + 1), 600); cache.put(m, String(all + 1), 120);
+  try { return out({ ok: true, data: LSA.find(loadState(SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')), false), String(req.q || '').slice(0, 80), envNow().today) }); } catch (x) { return out({ ok: false, code: '', error: 'The search did not work. Please try again.' }); }
+}
 function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd, ms: d.getTime() }; }
 let pool = []; function rnd() { if (!pool.length) { const h = Utilities.getUuid().replace(/-/g, ''); pool = [parseInt(h.slice(0, 8), 16), parseInt(h.slice(24, 32), 16)]; } return pool.pop() / 4294967296; }
 
 function doPost(e) {
   const cache = CacheService.getScriptCache(); let req = {};
   try { req = JSON.parse(e.postData.contents); } catch (x) { return out({ ok: false, error: 'Unknown request.' }); }
+  if (req.fn === 'find') return findTable(req, cache);
   const dev = 'f' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), bad = Number(cache.get(dev)) || 0, all = Number(cache.get('fails')) || 0;
   if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za.' });
   if (all > 60) Utilities.sleep(3000);   // slows down anyone trying many codes
@@ -100,7 +108,7 @@ function commit(b, S, ch) {
 function addAudit(b, a) { const s = b.getSheetByName(T_A); a.forEach(function (x) { s.appendRow([x.at, x.who, x.role, x.act, x.team, x.ev, x.ref, x.det].map(function (v) { return plain(v); })); }); }
 function readAudit(b) { const s = b.getSheetByName(T_A), l = s.getLastRow(), n = Math.min(4000, l - 1); return n < 1 ? [] : s.getRange(l - n + 1, 1, n, 8).getValues().reverse().map(function (r) { const at = r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0]); return { at: at, who: String(r[1]), role: String(r[2]), act: String(r[3]), team: String(r[4]), ev: String(r[5]), ref: String(r[6]), det: String(r[7]) }; }); }
 function sendMail(b, S, m, env) {
-  let sent = false, det = 'No email address on the booking'; if (m.to) { try { MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, name: 'Mines Rescue Services', replyTo: S.meta.contact }); sent = true; det = 'To ' + m.to; } catch (x) { det = 'Could not be sent to ' + m.to + ': ' + String(x.message || x).slice(0, 200); } }
+  let sent = false, det = 'No email address on the booking'; if (m.to) { try { MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, htmlBody: '<div style="font:15px/1.5 Arial,sans-serif;color:#1a1a1a">' + m.body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>') + '<br><br><a href="' + LSA.FIND + '"><img src="' + LSA.FIND.replace('find.html', 'assets/qr-table.png') + '" width="220" alt="QR code: find my table"></a></div>', name: 'Mines Rescue Services', replyTo: S.meta.contact }); sent = true; det = 'To ' + m.to; } catch (x) { det = 'Could not be sent to ' + m.to + ': ' + String(x.message || x).slice(0, 200); } }
   addAudit(b, [{ at: env.now, who: m.who, role: m.role, act: sent ? 'Confirmation email sent' : 'Confirmation email not sent', team: LSA.groupName(m.g), ev: LSA.evOf(S, m.g.ev).name, ref: m.g.ref, det: det }]); return { to: m.to, sent: sent };
 }
 /** Run once from the editor (choose testMail) to give permission for confirmation emails and to test them. */
@@ -174,6 +182,27 @@ var LSA = (function () {
       xs.sort((a, b) => a - b).forEach(x => out.push({ n: ++n, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 })); }
     return out;
   })();
+
+  /* ---------- find my table: walking route from an entrance ----------
+     People walk in the side aisle (x 72), in front of the first row, in the centre passage and between the rows. */
+  const FIND = 'https://dwdenwilliams9-sudo.github.io/mrs-lsa-booking/find.html', ENTER = [{ n: 'the entrance next to the stage', x: 76.6, y: 52.5 }, { n: 'the entrance at the back of the hall', x: 76.6, y: 19.6 }];
+  function route(t, en) {
+    const T = PLAN[t - 1], E = ENTER[en], row = Math.round((42.85 - T.y) / 3.95), R = 72, P = 40.3, gy = g => g ? 42.85 - 3.95 * g + 1.975 : 45.4, gs = row < 6 ? [row, row + 1] : [row], left = T.x < P, wt = g => g ? 1.3 : 1; let best = null;
+    const tr = (pts, cost, h, g) => { if (!best || cost < best.cost) best = { pts, cost, h, g }; };
+    gs.forEach(g => { if (!left) tr([[E.x, E.y], [R, E.y], [R, gy(g)], [T.x, gy(g)]], Math.abs(E.y - gy(g)) + (R - T.x) * wt(g), g, g); else for (let h = 0; h <= 6; h++) tr([[E.x, E.y], [R, E.y], [R, gy(h)], [P, gy(h)], [P, gy(g)], [T.x, gy(g)]], Math.abs(E.y - gy(h)) + (R - P) * wt(h) + Math.abs(gy(h) - gy(g)) + (P - T.x) * wt(g), h, g); });
+    const p = []; best.pts.concat([[T.x, T.y + (gy(best.g) > T.y ? 1.2 : -1.2)]]).forEach(q => { const a = p[p.length - 1], b = p[p.length - 2]; if (a && Math.abs(a[0] - q[0]) + Math.abs(a[1] - q[1]) < .05) return; if (b && ((a[0] === b[0] && a[0] === q[0]) || (a[1] === b[1] && a[1] === q[1]))) p[p.length - 1] = q; else p.push(q); });
+    const side = PLAN.filter(o => o.y === T.y && (o.x < P) === left).sort((a, b) => Math.abs(a.x - P) - Math.abs(b.x - P)), nth = side.findIndex(o => o.n === t) + 1, th = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'), away = (a, b) => b < a ? 'away from the stage' : 'towards the stage', r1 = 'row ' + (row + 1), st = ['Go in at ' + E.n + '.'], alley = g => g ? 'between row ' + g + ' and row ' + (g + 1) : 'in front of row 1, next to the dance floor';
+    if (left) { if (Math.abs(E.y - gy(best.h)) > 8) st.push('Walk along the side of the hall, ' + away(E.y, gy(best.h)) + ', to row ' + (gy(best.h) > E.y ? best.h + 1 : best.h || 1) + '.'); st.push('Walk ' + alley(best.h) + ', to the centre passage.'); if (best.h !== best.g) st.push('Go down the passage, ' + away(gy(best.h), gy(best.g)) + ', to ' + r1 + '.'); const up = gy(best.g) < gy(best.h); st.push((best.h === best.g ? 'Go straight on across the passage.' : 'Turn ' + (up ? 'left' : 'right') + '.') + ' Table ' + t + ' is the ' + th(nth) + ' table from the passage.'); }
+    else { if (Math.abs(E.y - gy(best.g)) > 1) st.push('Walk along the side of the hall, ' + away(E.y, gy(best.g)) + ', to ' + r1 + '.'); st.push('Turn ' + (gy(best.g) < E.y ? 'left' : 'right') + '. Table ' + t + ' is the ' + th(side.length - nth + 1) + ' table from the side.'); }
+    return { pts: p, cost: best.cost, steps: st, row: row + 1, where: 'Row ' + (row + 1) + ' from the stage, on the ' + (left ? 'right' : 'left') + ' when you face the stage' };
+  }
+  /** public search: only confirmed bookings, and only name, team, event and table. Never phone numbers, email addresses or codes. */
+  const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  function find(S, q, today) {
+    if (S.meta.find === false) return { closed: true, list: [] }; const w = plain(q).slice(0, 5); if (w.join('').length < 3) return { short: true, list: [] };
+    const out = []; S.groups.forEach(g => { if (g.status !== 'booked') return; const e = evOf(S, g.ev); if (e.date < today) return; g.people.forEach(p => { if (!(p.seats || []).length) return; const n = plain(p.name + ' ' + p.sur); if (w.every(x => n.some(y => y.startsWith(x)))) out.push({ n: fullName(p), t: g.team, e: e.name, d: e.date, h: e.host, b: p.seats[0][0], s: p.seats.length, p: p.partner === 'Yes' }); }); });
+    out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.n.localeCompare(b.n)); return { more: out.length > 12, list: out.slice(0, 12) };
+  }
 
   /* ---------- seats ---------- */
   /** status of every seat of an event: map[table][seat] = {g,p} (booked) or {r:reason} (reserved by an administrator) */
@@ -414,7 +443,7 @@ var LSA = (function () {
       const occ = t === 'R' ? 'RTM Captain' : t === 'S' ? 'SFR Captain' : 'MNGMNT', p = { id: nextId(R.S, 'p'), k: pkey(team, nm, sn), name: nm, sur: sn, occ, cell: cell(a.cell), alt: '', email: '', att: '', partner: '', aw: '', aw0: '', exp: 0, pt: '', src: 'administrator', seats: [] };
       const g = { id: nextId(R.S, 'g'), type: t, n, team, st: clean(a.st, 30), rg: clean(a.rg, 40), ev: a.ev, code: '', limit: 0, status: 'open', ref: '', at: '', by: '', lead: p.id, people: [p] }; if (t !== 'G') g.code = newCode(R.S, t, R.env); R.S.groups.push(g); R.ch.g[g.id] = 1; log(R, 'Team added', g, 'Contact: ' + fullName(p)); return { id: g.id };
     },
-    events: (R, a) => { (a.events || []).forEach(x => { const e = R.S.meta.events.find(y => y.id === x.id); if (!e) return; const o = JSON.stringify(e); if (/^\d{4}-\d\d-\d\d$/.test(x.date)) e.date = x.date; e.host = clean(x.host, 80); e.name = clean(x.name, 40) || e.name; e.open = !!x.open; e.close = /^\d{4}-\d\d-\d\d$/.test(x.close) ? x.close : ''; if (JSON.stringify(e) !== o) log(R, 'Event settings changed', null, e.name + ': ' + e.date + ', ' + e.host + ', ' + (e.open ? 'open' : 'closed') + ' for booking, closes ' + closeOf(e)); }); if (a.lim) { ['R', 'S'].forEach(k => { const n = Math.floor(Number(a.lim[k])); if (n > 0 && n <= 100 && n !== R.S.meta.lim[k]) { log(R, 'Team limit changed', null, TYPES[k] + ': ' + R.S.meta.lim[k] + ' to ' + n); R.S.meta.lim[k] = n; } }); } R.ch.meta = true; },
+    events: (R, a) => { if (typeof a.find === 'boolean' && a.find !== (R.S.meta.find !== false)) { R.S.meta.find = a.find; log(R, 'Find my table ' + (a.find ? 'opened' : 'closed'), null, 'The page behind the QR code'); } (a.events || []).forEach(x => { const e = R.S.meta.events.find(y => y.id === x.id); if (!e) return; const o = JSON.stringify(e); if (/^\d{4}-\d\d-\d\d$/.test(x.date)) e.date = x.date; e.host = clean(x.host, 80); e.name = clean(x.name, 40) || e.name; e.open = !!x.open; e.close = /^\d{4}-\d\d-\d\d$/.test(x.close) ? x.close : ''; if (JSON.stringify(e) !== o) log(R, 'Event settings changed', null, e.name + ': ' + e.date + ', ' + e.host + ', ' + (e.open ? 'open' : 'closed') + ' for booking, closes ' + closeOf(e)); }); if (a.lim) { ['R', 'S'].forEach(k => { const n = Math.floor(Number(a.lim[k])); if (n > 0 && n <= 100 && n !== R.S.meta.lim[k]) { log(R, 'Team limit changed', null, TYPES[k] + ': ' + R.S.meta.lim[k] + ' to ' + n); R.S.meta.lim[k] = n; } }); } R.ch.meta = true; },
     admin: (R, a) => {
       const L = R.S.meta.admins; R.ch.meta = true; const x = L.find(y => key(y.name) === key(a.name));
       if (a.do === 'add') { const n = clean(a.name, 40); if (!n) throw new Error('Fill in a name.'); if (x) throw new Error(n + ' is already an administrator.'); L.push({ name: n, email: clean(a.email, 100), code: newCode(R.S, 'M', R.env), active: true, view: !!a.view }); log(R, 'Administrator added', null, n + (a.view ? ', viewing only' : ', full access')); return; }
@@ -453,8 +482,8 @@ var LSA = (function () {
   function message(S, g, changed) {
     const e = evOf(S, g.ev), n = g.people.reduce((a, p) => a + (p.seats || []).length, 0);
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
-    return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + '\n\nMines Rescue Services South Africa' };
+    return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nMines Rescue Services South Africa' };
   }
-  return { RULE, LIMITS, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
