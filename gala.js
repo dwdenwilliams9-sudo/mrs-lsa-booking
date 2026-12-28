@@ -1,12 +1,12 @@
-/* The evening itself: the hall seen from the back, tables from the real plan, stage, three screens, light beams and gold embers.
+/* The evening itself: the hall seen from the back, tables from the real plan, stage, five screens, light beams and gold embers.
    GALA.frame(ctx, w, h, t, o) draws second t; everything repeats after GALA.LOOP seconds, so the videos can use the same scene. */
 (function () {
   'use strict';
   const LOOP = 16, T2 = Math.PI * 2; let bg = null, key = '', spr = {};
   const rnd = i => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
   const glow = c => spr[c] || (spr[c] = (() => { const k = document.createElement('canvas'); k.width = k.height = 64; const x = k.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(' + c + ',1)'); g.addColorStop(.25, 'rgba(' + c + ',.42)'); g.addColorStop(1, 'rgba(' + c + ',0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return k; })());
-  function cam(w, h, o) { const f = Math.max(w * (o.f || .8), h * .62), cx = w * (o.cx == null ? .5 : o.cx), hy = h * (o.hy || .5); return (x, y, z) => { const d = y - 6; return [cx - f * (x - 40.3) / d, hy - f * (z - 5.2) / d, f / d]; }; }
-  const SCR = [[40.3, 10.5, 2.1, 8], [26, 9.6, 2.4, 7.4], [54.6, 9.6, 2.4, 7.4]];
+  function cam(w, h, o) { const f = Math.max(w * (o.f || .8), h * .5), cx = w * (o.cx == null ? .5 : o.cx), hy = h * (o.hy || .5); return (x, y, z) => { const d = y - 6; return [cx - f * (x - 40.3) / d, hy - f * (z - 5.2) / d, f / d]; }; }
+  const SCR = [[40.3, 10.5, 2.1, 8], [26, 9.4, 2.4, 7.4], [54.6, 9.4, 2.4, 7.4], [15.4, 9.4, 2.4, 7.4], [65.2, 9.4, 2.4, 7.4]];
   function still(w, h, o) {
     const k = document.createElement('canvas'); k.width = w; k.height = h; const c = k.getContext('2d'), P = cam(w, h, o); let g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#070405'); g.addColorStop(.42, '#1d070b'); g.addColorStop(.52, '#2a0a0e'); g.addColorStop(1, '#0c0506'); c.fillStyle = g; c.fillRect(0, 0, w, h);
     /* roof trusses */
