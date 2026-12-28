@@ -108,3 +108,5 @@ main .vids{max-width:520px;margin-bottom:24px}
 .enter .app{font-size:30px;line-height:1.05}
 @media(max-width:820px){.enter .top .medal img{width:118px}.enter .app{font-size:26px}.enter .top{gap:16px}}@media(max-width:600px){.bar img{height:74px}}
 main .vids{margin:34px 0 0}.login .vids:not(:has(.vid+.vid)) .vid{grid-template-columns:150px 1fr;align-items:center;grid-column:1/-1;gap:14px}.login .vids:not(:has(.vid+.vid)) .vid::before{left:75px;width:38px;transform:translate(-50%,23px)}.login .vids:not(:has(.vid+.vid)) .vid::after{left:75px;transform:translate(-5px,33px)}
+.rq{color:#d0021b;font-weight:800;font-size:1.1em;line-height:1}.rqn{font-size:14.5px;color:var(--soft)}.pp.no .cel .rq,.pp.no .seg:has([data-f=partner]) .rq{display:none}
+.rec b.rq{color:#d0021b}
