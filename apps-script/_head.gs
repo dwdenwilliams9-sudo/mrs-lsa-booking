@@ -12,7 +12,8 @@ const FIRST = 4;   // first data row on the RSVP tab: rows 1 to 3 are the headin
 function onOpen() { SpreadsheetApp.getUi().createMenu('MRS LSA').addItem('Set up / repair the tabs', 'setup').addToUi(); }
 /** Run once from the Apps Script editor. Safe to run again: it never clears data. */
 function setup() {
-  const b = SpreadsheetApp.getActiveSpreadsheet(); PropertiesService.getScriptProperties().setProperty('SHEET_ID', b.getId()); b.setSpreadsheetTimeZone(TZ);
+  // A script opened from the Sheet finds it by itself. A stand-alone script needs a first line: const MY_SHEET_ID = 'the ID from the address of the Sheet';
+  const b = typeof MY_SHEET_ID === 'string' ? SpreadsheetApp.openById(MY_SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); PropertiesService.getScriptProperties().setProperty('SHEET_ID', b.getId()); b.setSpreadsheetTimeZone(TZ);
   const mk = function (n, h, row) { let s = b.getSheetByName(n); if (!s) s = b.insertSheet(n); if (s.getMaxColumns() < h.length) s.insertColumnsAfter(s.getMaxColumns(), h.length - s.getMaxColumns()); s.getRange(row, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#c8102e').setFontColor('#ffffff').setWrap(true); s.setFrozenRows(row); return s; };
   const p = mk(T_P, LSA.COLS, 3); p.getRange(1, 1).setValue('Long Service Awards Data Sheet - kept by the MRS LSA Seat Booking app').setFontWeight('bold').setFontSize(14); textCols(p);
   mk(T_G, H_G, 1).getRange('A:O').setNumberFormat('@'); mk(T_B, H_B, 1); mk(T_A, H_A, 1).getRange('A:H').setNumberFormat('@'); mk(T_S, H_S, 1).getRange('A:B').setNumberFormat('@');
