@@ -5,7 +5,7 @@
  * This file is built from core.js (the booking rules) and _head.gs (the sheet storage).
  */
 const TZ = 'Africa/Johannesburg', T_P = 'Actual Data RSVP', T_G = 'Teams and Codes', T_B = 'Reserved Seats', T_A = 'Audit Trail', T_M = 'Administrators', T_S = 'Settings';
-const H_G = ['Team ID', 'Access Code', 'Type (R, S or G)', 'Captain Number', 'Team / Mine', 'Station', 'Region', 'Event ID', 'Member Limit', 'Status', 'Booking Reference', 'Booked At', 'Booked By', 'Contact Person ID', 'Order'];
+const H_G = ['Team ID', 'Access Code', 'Type (R, S or G)', 'Captain Number', 'Team / Mine', 'Station', 'Region', 'Event ID', 'Member Limit', 'Status', 'Booking Reference', 'Booked At', 'Booked By', 'Contact Person ID', 'Order', 'Unbooked Seats'];
 const H_B = ['Event ID', 'Table', 'Seat', 'Reserved For'], H_A = ['Date and Time', 'Person', 'Role', 'Action', 'Team / Mine', 'Event', 'Reference', 'Details'], H_M = ['Name', 'Email', 'Access Code', 'Active', 'Rights'], H_S = ['Key', 'Value'];
 const FIRST = 4;   // first data row on the RSVP tab: rows 1 to 3 are the headings, as in the original workbook
 
@@ -16,7 +16,7 @@ function setup() {
   const b = typeof MY_SHEET_ID === 'string' ? SpreadsheetApp.openById(MY_SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); PropertiesService.getScriptProperties().setProperty('SHEET_ID', b.getId()); b.setSpreadsheetTimeZone(TZ);
   const mk = function (n, h, row) { let s = b.getSheetByName(n); if (!s) s = b.insertSheet(n); if (s.getMaxColumns() < h.length) s.insertColumnsAfter(s.getMaxColumns(), h.length - s.getMaxColumns()); s.getRange(row, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#c8102e').setFontColor('#ffffff').setWrap(true); s.setFrozenRows(row); return s; };
   const p = mk(T_P, LSA.COLS, 3); p.getRange(1, 1).setValue('Long Service Awards Data Sheet - kept by the LSA Bookings app').setFontWeight('bold').setFontSize(14); textCols(p);
-  mk(T_G, H_G, 1).getRange('A:O').setNumberFormat('@'); mk(T_B, H_B, 1); mk(T_A, H_A, 1).getRange('A:H').setNumberFormat('@'); mk(T_S, H_S, 1).getRange('A:B').setNumberFormat('@');
+  mk(T_G, H_G, 1).getRange('A:P').setNumberFormat('@'); mk(T_B, H_B, 1); mk(T_A, H_A, 1).getRange('A:H').setNumberFormat('@'); mk(T_S, H_S, 1).getRange('A:B').setNumberFormat('@');
   const m = mk(T_M, H_M, 1); m.getRange('A:E').setNumberFormat('@');
   const env = envNow(), S = LSA.newState();
   const now = readAdmins(b), used = {}; now.concat(rowsOf(b.getSheetByName(T_G), 2, 2).map(function (r) { return { code: r[1] }; })).forEach(function (a) { used[a.code] = 1; });
@@ -70,7 +70,7 @@ function loadState(b, fresh) {
   const S = { meta: null, groups: [], blocks: {} }; rowsOf(b.getSheetByName(T_S), 2, 2).forEach(function (r) { if (r[0] === 'meta') S.meta = JSON.parse(String(r[1])); }); if (!S.meta) throw new Error('The database is not set up yet.');
   if (S.meta.listsApart) { S.meta.lists = { stations: [], regions: [], teams: [], occ: LSA.OCC }; const j = rowsOf(b.getSheetByName(T_S), 2, 2).filter(function (r) { return String(r[0]).indexOf('lists') === 0; }).map(function (r) { return String(r[1]).slice(1); }).join(''); if (j) S.meta.lists = JSON.parse(j); }
   S.meta.admins = readAdmins(b);
-  const G = {}; rowsOf(b.getSheetByName(T_G), 2, H_G.length).forEach(function (r, i) { if (!r[0]) return; const v = r.map(function (x) { return String(x); }), g = { id: v[0], code: v[1], type: v[2], n: Number(v[3]) || 1, team: v[4], st: v[5], rg: v[6], ev: v[7], limit: Number(v[8]) || 0, status: v[9] || 'open', ref: v[10], at: v[11], by: v[12], lead: v[13], o: Number(v[14]) || 0, people: [] }; G[g.id] = g; S.groups.push(g); });
+  const G = {}; rowsOf(b.getSheetByName(T_G), 2, H_G.length).forEach(function (r, i) { if (!r[0]) return; const v = r.map(function (x) { return String(x); }), g = { id: v[0], code: v[1], type: v[2], n: Number(v[3]) || 1, team: v[4], st: v[5], rg: v[6], ev: v[7], limit: Number(v[8]) || 0, status: v[9] || 'open', ref: v[10], at: v[11], by: v[12], lead: v[13], o: Number(v[14]) || 0, shut: v[15] === 'Blocked', people: [] }; G[g.id] = g; S.groups.push(g); });
   rowsOf(b.getSheetByName(T_P), FIRST, LSA.COLS.length).forEach(function (r, i) { const x = LSA.fromRow(r); if (x.gid && G[x.gid] && x.p.id) G[x.gid].people.push(x.p); });
   rowsOf(b.getSheetByName(T_B), 2, 4).forEach(function (r) { if (r[0]) { const e = S.blocks[r[0]] = S.blocks[r[0]] || {}; (e[r[1]] = e[r[1]] || {})[r[2]] = String(r[3]); } });
   if (!fresh && c.get('gen') === gen) stash(S); return S;   // not when somebody saved while this was being read
@@ -78,7 +78,7 @@ function loadState(b, fresh) {
 function stash(S) { try { const c = CacheService.getScriptCache(), z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(S), 'text/plain')).getBytes()), v = Utilities.getUuid().slice(0, 8), o = {}; let n = 0; for (let i = 0; i < z.length; i += 95000) o['st_' + v + '_' + n++] = z.slice(i, i + 95000); c.putAll(o, 300); c.put('st_v', v, 300); c.put('st_n', String(n), 300); } catch (e) { CacheService.getScriptCache().remove('st_n'); } }
 const plain = function (v) { return typeof v === 'string' && /^[=+@-]/.test(v) ? "'" + v : v; };
 function put(s, row, vals) { if (!vals.length) return; const need = row + vals.length - 1; if (s.getMaxRows() < need) { s.insertRowsAfter(s.getMaxRows(), need - s.getMaxRows() + 50); if (s.getName() === T_P) textCols(s); else s.getRange(1, 1, s.getMaxRows(), vals[0].length).setNumberFormat('@'); } s.getRange(row, 1, vals.length, vals[0].length).setValues(vals.map(function (r) { return r.map(plain); })); }
-const gRow = function (g) { return [g.id, g.code, g.type, g.n || 1, g.team, g.st, g.rg, g.ev, g.limit || '', g.status, g.ref, g.at, g.by, g.lead, g.o || '']; };
+const gRow = function (g) { return [g.id, g.code, g.type, g.n || 1, g.team, g.st, g.rg, g.ev, g.limit || '', g.status, g.ref, g.at, g.by, g.lead, g.o || '', g.shut ? 'Blocked' : '']; };
 function readAdmins(b) { return rowsOf(b.getSheetByName(T_M), 2, 5).filter(function (r) { return r[0]; }).map(function (r) { return { name: String(r[0]), email: String(r[1]), code: String(r[2]).toUpperCase(), active: !/^(no|false)$/i.test(String(r[3])), view: /view/i.test(String(r[4])) }; }); }
 function saveAdmins(s, meta) { const v = meta.admins.map(function (a) { return [a.name, a.email, a.code, a.active ? 'Yes' : 'No', a.view ? 'Viewing only' : 'Full access']; }); s.getRange(1, 5).setValue('Rights'); if (s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, 5).clearContent(); put(s, 2, v); }
 function saveMeta(b, meta, first) {
