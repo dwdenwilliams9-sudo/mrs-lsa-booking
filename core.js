@@ -62,9 +62,9 @@ var LSA = (function () {
   /* ---------- venue plan: 100 round tables of 10, all in front of the stage ----------
      In metres, traced from the venue drawing (its 16 m line gives the scale). The stage is at the bottom with the
      16 m x 4 m dance floor in front of it and a clear passage to the back. Row 1 is on both sides of the dance floor (5 + 5 tables),
-     rows 2 to 7 have 15 tables each. The strip behind row 7 (back) stays open for the buffet, sound equipment and a passage.
+     rows 2 to 7 have 15 tables each. The strip behind row 7 (back) stays open: sound equipment in the middle, straight across from the stage, with the buffet on both sides and a passage in front.
      Doors: [x, y, direction it opens, double, kind]; kind 'in' = entrance, 'x' = marked red on the drawing (emergency exit). */
-  const VENUE = { box: [-2, -1.6, 85, 66.8], stage: [34.5, 49.1, 11.55, 4.6], floor: [32.3, 45.1, 16, 4], pass: [38.7, 21.1, 3.2, 24], back: [8.2, 17.5, 61.3, 3.2],
+  const VENUE = { box: [-2, -1.6, 85, 66.8], stage: [34.5, 49.1, 11.55, 4.6], floor: [32.3, 45.1, 16, 4], pass: [38.7, 21.1, 3.2, 24], back: [[8.2, 17.5, 27, 2.2], [45.3, 17.5, 24.2, 2.2]], sound: [37.25, 17.4, 6.1, 2.5],
     screens: [[14.5, 51.7, 5.2, 0.9], [24.9, 51.7, 5.2, 0.9], [50.9, 51.7, 5.2, 0.9], [61.3, 51.7, 5.2, 0.9], [35.4, 53.9, 9.7, 0.7]], stairs: [[73.1, 24.6, 3.4, 3.6], [73.1, 43.9, 3.4, 3.7]],
     wall: [[6.15, 13.44], [18.05, 13.54], [18.05, 15.18], [23.49, 15.18], [23.49, 12.82], [24.72, 13.54], [42.97, 13.33], [48.21, 7.9], [50.56, 7.9], [50.56, 0.1], [51.9, 0.1], [51.9, 5.74], [53.13, 4.51], [54.56, 6.05], [68.31, 6.05], [73.44, 11.18], [73.44, 18.36], [76.62, 18.36], [76.62, 56.3], [76.5, 53.85], [75.9, 53.85], [68, 61.23], [53.13, 61.23], [50.67, 63.59], [48.21, 63.59], [43.18, 58.67], [9.85, 58.87], [4.92, 53.85], [4, 54.77], [0, 50.77], [0, 21.23], [6.15, 15.18]],
     hall: [[3.59, 20.72], [7.28, 17.13], [54.67, 17.13], [58.46, 13.33], [65.85, 13.33], [74.87, 22.36], [76.62, 24.1], [76.62, 47.9], [65.95, 58.87], [58.46, 58.87], [54.87, 55.18], [7.28, 55.18], [3.59, 51.38]],
