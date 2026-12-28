@@ -156,14 +156,19 @@ var LSA = (function () {
   }
   const nextId = (S, p) => p + (S.meta.seq++).toString(36);
 
-  /* ---------- venue plan: 100 round tables of 10, facing the stage ----------
-     Metres. The stage is at the bottom, the 16 m x 4 m dance floor in front of it, and a clear passage runs from
-     the dance floor to the back of the hall. Table 1 is next to the stage, table 100 at the back. */
-  const HALL = { w: 75, h: 40, stage: [31.5, 35.6, 12, 4], floor: [29.5, 31.2, 16, 4], pass: [35.9, 0.6, 3.2, 30.6] };
+  /* ---------- venue plan: 100 round tables of 10, all in front of the stage ----------
+     In metres, traced from the venue drawing (its 16 m line gives the scale). The stage is at the bottom with the
+     16 m x 4 m dance floor in front of it and a clear passage to the back. Table 1 is in the front row, table 100 at the back.
+     Doors: [x, y, direction it opens, double, kind]; kind 'in' = entrance, 'x' = marked red on the drawing (emergency exit). */
+  const VENUE = { box: [-2, -1.6, 85, 66.8], stage: [34.5, 49.1, 11.55, 4.6], floor: [32.3, 45.1, 16, 4], pass: [38.7, 17.2, 3.2, 27.9],
+    screens: [[24.9, 51.7, 5.2, 0.9], [50.9, 51.7, 5.2, 0.9], [35.4, 53.9, 9.7, 0.7]], stairs: [[73.1, 24.6, 3.4, 3.6], [73.1, 43.9, 3.4, 3.7]],
+    wall: [[6.15, 13.44], [18.05, 13.54], [18.05, 15.18], [23.49, 15.18], [23.49, 12.82], [24.72, 13.54], [42.97, 13.33], [48.21, 7.9], [50.56, 7.9], [50.56, 0.1], [51.9, 0.1], [51.9, 5.74], [53.13, 4.51], [54.56, 6.05], [68.31, 6.05], [73.44, 11.18], [73.44, 18.36], [76.62, 18.36], [76.62, 56.3], [76.5, 53.85], [75.9, 53.85], [68, 61.23], [53.13, 61.23], [50.67, 63.59], [48.21, 63.59], [43.18, 58.67], [9.85, 58.87], [4.92, 53.85], [4, 54.77], [0, 50.77], [0, 21.23], [6.15, 15.18]],
+    hall: [[3.59, 20.72], [7.28, 17.13], [54.67, 17.13], [58.46, 13.33], [65.85, 13.33], [74.87, 22.36], [76.62, 24.1], [76.62, 47.9], [65.95, 58.87], [58.46, 58.87], [54.87, 55.18], [7.28, 55.18], [3.59, 51.38]],
+    doors: [[19.18, 15.18, 0, 1, ''], [37.85, 13.44, 180, 1, ''], [26.77, 58.77, 180, 1, ''], [52.31, 62.77, 135, 1, ''], [56.92, 61.23, 180, 1, ''], [59.69, 6.05, 0, 1, ''], [62.87, 6.05, 0, 1, ''], [75.69, 21.74, 135, 1, ''], [33.44, 13.44, 180, 1, ''], [0, 29.85, -90, 1, ''], [0, 32.31, -90, 1, ''], [0, 34.77, -90, 1, ''], [0, 37.33, -90, 1, ''], [0, 39.79, -90, 1, ''], [0, 42.26, -90, 1, ''], [5.95, 14.05, -45, 0, ''], [75.08, 29.33, 90, 0, ''], [75.08, 42.67, 90, 0, ''], [51.18, 0.1, 0, 0, ''], [50.56, 2.26, 90, 0, ''], [50.56, 4.1, 90, 0, ''], [50.56, 5.13, -90, 0, ''], [50.56, 7.18, -90, 0, ''], [24.1, 13.13, 180, 0, 'x'], [34.56, 13.44, 180, 0, 'x'], [0.51, 21.95, 90, 0, 'x'], [0.51, 50.15, 90, 0, 'x'], [23.38, 58.87, 0, 0, 'x'], [39.18, 58.67, 0, 0, 'x'], [44.31, 59.79, 45, 0, 'x'], [52.51, 5.13, 135, 0, 'x'], [76.62, 19.59, 90, 1, 'in'], [76.62, 50.05, 90, 1, 'in'], [76.62, 52.51, 90, 1, 'in'], [76.62, 55.08, 90, 1, 'in']] };
   const PLAN = (function () {
-    const out = [], ys = [36.2, 30.8, 25.4, 20.0, 14.6, 9.2, 3.8]; let n = 0;
-    ys.forEach((y, r) => { const xs = []; for (let k = 0; k < 8; k++) { if (r < 2 && k < 2) continue; if ((r === 0 || r === 6) && k === 7) continue; const d = 3.9 + 4.45 * k; xs.push(37.5 - d, 37.5 + d); }
-      xs.sort((a, b) => a - b).forEach(x => out.push({ n: ++n, x: Math.round(x * 100) / 100, y })); });
+    const out = []; let n = 0;
+    for (let r = 0; r < 7; r++) { const y = 42.85 - 3.95 * r, xs = []; for (let k = 0; k < 7; k++) { const d = 3.7 + 4.1 * k; xs.push(40.3 - d, 40.3 + d); } if (r === 2 || r === 3) xs.push(40.3 - 3.7 - 4.1 * 7);
+      xs.sort((a, b) => a - b).forEach(x => out.push({ n: ++n, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 })); }
     return out;
   })();
 
@@ -434,6 +439,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nA confirmed booking cannot be changed in the app. If something changes, please email ' + S.meta.contact + ' in good time. Changes within 30 calendar days before the event are not permitted.\n\nMines Rescue Services South Africa' };
   }
-  return { handle, plan, newState, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, HALL, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { handle, plan, newState, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
