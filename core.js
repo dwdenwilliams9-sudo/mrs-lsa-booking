@@ -193,6 +193,16 @@ var LSA = (function () {
     const fix = (q, p) => { seen[q.id] = 1; const k = JSON.parse(JSON.stringify(q)); k.keep = q.seats.slice(); k.t = q.seats[0][0]; if (q.partner !== 'Yes' && p && p.partner === 'Yes') { k.partner = 'Yes'; k.diet2 = dietOk(p.diet2); } return k; };
     const out = people.map(p => o[p.id] ? fix(o[p.id], p) : p); Object.keys(o).forEach(id => { if (!seen[id]) out.push(fix(o[id])); }); return out;
   }
+  /* ---------- the same person booked twice ----------
+     Same name and surname, same team / mine, same date and already confirmed: refused. Same name at the same event with another team: only flagged. */
+  const nkey = p => { const f = x => String(x == null ? '' : x).normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''); return f(p.name) && f(p.sur) ? f(p.name) + '|' + f(p.sur) : ''; };
+  function twins(S, g, people) {
+    const date = evOf(S, g.ev).date, had = {}, out = [], want = {}; g.people.forEach(p => { if (g.status === 'booked' && (p.seats || []).length) had[p.id] = nkey(p); });
+    people.forEach((p, i) => { const k = nkey(p); if (k && p.att !== 'No' && had[p.id] !== k) (want[k] = want[k] || []).push({ i, p }); });
+    S.groups.forEach(x => { if (x.id === g.id || x.status !== 'booked' || evOf(S, x.ev).date !== date) return; x.people.forEach(q => { const w = (q.seats || []).length && want[nkey(q)]; if (w) w.forEach(z => out.push({ id: z.p.id, i: z.i, w: fullName(z.p), kind: key(x.team) === key(g.team) ? 'same' : 'other', team: x.team, ev: evOf(S, x.ev).name, t: tabs(q) })); }); });
+    return out;
+  }
+  const twinMsg = x => x.w + ' is already booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + '. The same person cannot be booked twice. If this is another person with the same name, add a second name or an initial.';
   function checkPeople(S, g, people, admin) {
     const er = [], lim = limitOf(S, g), go = people.filter(p => p.att === 'Yes');
     const nm = {};
@@ -209,9 +219,48 @@ var LSA = (function () {
       if (OCC.indexOf(p.occ) < 0) add('occ', 'Choose the occupation from the list.');
       const k = key(p.name) + '|' + key(p.sur); if (p.name && nm[k]) add('name', w + ' is on this booking twice.'); nm[k] = 1;
     });
+    if (S.groups) twins(S, g, go).filter(x => x.kind === 'same').forEach(x => er.push({ id: x.id, i: people.findIndex(p => p.id === x.id), f: 'name', w: x.w, m: twinMsg(x) }));
     if (!go.length) er.push({ f: 'team', m: 'Nobody is marked as attending.' });
     if (lim && go.length > lim) er.push({ f: 'team', m: 'Your team is over its limit. ' + (admin ? 'Open the team on Bookings to see or change its limit.' : LIMITS) });
     return er;
+  }
+
+  /* ---------- exceptions for the administrators to check ---------- */
+  const EXK = {   // heading, what to do, group
+    same: ['Same name twice in one team / mine', 'The same name and surname is on the list of this team / mine more than once for the same event. The app refuses a second confirmed booking. Take the double entry off the list.', 0],
+    other: ['Same name booked with two teams', 'The same name and surname has a seat with different teams at the same event. It can be two people. Check it with the captains.', 0],
+    multi: ['Booked at more than one event', 'The same name and surname has seats at different events.', 0],
+    cell: ['One cellular number, different names', 'People with different names in different teams were booked at the same event with the same cellular number. It can be one person whose name was spelled in two ways.', 0],
+    aw: ['Award recipients not booked yet', 'These people receive a long service award this year and have no seat yet.', 1],
+    awno: ['Award recipients not attending', 'These award recipients are marked as not attending. Arrange how they receive their award.', 1],
+    team: ['Captains and teams not booked yet', 'No confirmed booking yet. Remind the captain before the booking closes.', 1],
+    part: ['Teams with seats left to book', 'The booking is confirmed, but the team limit allows more seats.', 1],
+    guest: ['Management and guests not booked yet', 'Administrators make these bookings.', 1],
+    over: ['More people than the limit', 'The team lists more people than its limit, so not everybody can be booked.', 2],
+    info: ['Captain or contact details missing', 'Without these details the team cannot book or cannot be reached.', 2],
+    cap: ['Team limits lowered for the venue', 'The limits allow more seats than the venue has, so the app uses lower limits here.', 2]
+  };
+  function exceptions(S, hide) {   // hide: the viewer does not see the access codes
+    const out = [], ok = S.meta.okx || {}, add = (k, gs, who, det, o) => out.push(Object.assign({ k, gs, who, det, ev: gs.length ? [...new Set(gs.map(g => evOf(S, g.ev).name))].join(' and ') : '' }, o)), nm = {}, ph = {}, tn = gs => [...new Set(gs.map(groupName))].join(' and ');
+    S.groups.forEach(g => g.people.forEach(p => { const k = nkey(p), n = g.status === 'booked' ? (p.seats || []).length : 0; if (k && p.att !== 'No') (nm[k] = nm[k] || []).push({ g, p, n }); if (n && p.cell) (ph[g.ev + p.cell] = ph[g.ev + p.cell] || []).push({ g, p, n }); }));
+    const dup = (k, id, L, det) => { const y = k + ':' + id; add(k, [...new Set(L.map(x => x.g))], [...new Set(L.map(x => fullName(x.p)))].join(' / '), det, { key: y, ok: ok[y] || '', p: L[0].p }); }, seat = x => groupName(x.g) + (x.n ? ', table ' + tabs(x.p) : ', not booked');
+    Object.keys(nm).sort().forEach(k => {
+      const L = nm[k]; if (L.length < 2) return; const by = {}, ev = {};
+      L.forEach(x => { const t = x.g.ev + ':' + key(x.g.team); (by[t] = by[t] || []).push(x); if (x.n) (ev[x.g.ev] = ev[x.g.ev] || []).push(x); });
+      Object.keys(by).forEach(t => { if (by[t].length > 1) dup('same', t + ':' + k, by[t], by[t].map(seat).join('; ')); });
+      Object.keys(ev).forEach(e => { const T = new Set(ev[e].map(x => key(x.g.team))); if (T.size > 1) dup('other', e + ':' + k, ev[e], ev[e].map(seat).join('; ')); });
+      if (Object.keys(ev).length > 1) dup('multi', Object.keys(ev).sort().join('+') + ':' + k, L.filter(x => x.n), L.filter(x => x.n).map(x => evOf(S, x.g.ev).name + ': ' + seat(x)).join('; '));
+    });
+    Object.keys(ph).sort().forEach(k => { const L = ph[k]; if (new Set(L.map(x => nkey(x.p))).size > 1 && new Set(L.map(x => key(x.g.team))).size > 1) dup('cell', k, L, L[0].p.cell.replace(/^\+27/, '0') + ': ' + L.map(x => fullName(x.p) + ' (' + x.g.team + ')').join('; ')); });
+    const f = fits(S); S.groups.forEach(g => {
+      const c = captain(g) || { name: '', sur: '', cell: '' }, e = evOf(S, g.ev), b = g.status === 'booked', al = allowed(S, g), rest = restOf(S, g), lim = limitOf(S, g), n = g.people.filter(p => p.att !== 'No').length;
+      g.people.forEach(p => { if (p.aw && !(b && (p.seats || []).length)) add(p.att === 'No' ? 'awno' : 'aw', [g], fullName(p), awType(p.aw), { p }); });
+      if (!b) add(g.type === 'G' ? 'guest' : 'team', [g], fullName(c) || 'No contact', g.shut ? 'Blocked: ' + rest + ' seats' : (g.status === 'draft' ? 'Started, not confirmed' : 'Not started') + ', ' + (g.type === 'G' ? g.people.length + ' people' : 'may book ' + al + ' seats') + (g.type === 'G' ? '' : '. Booking closes ' + closeOf(e)), { p: c }); else if (rest && g.type !== 'G') add('part', [g], fullName(c), seatsOf(g) + ' of ' + al + ' seats booked, ' + rest + (g.shut ? ' blocked' : ' left'), { p: c });
+      if (lim && n > lim) add('over', [g], fullName(c), n + ' people on the list, limit ' + lim, { p: c });
+      const m = []; if (g.type !== 'G') { if (!g.people.some(p => /captain/i.test(p.occ))) m.push('no captain on the list'); if (!g.code && !hide) m.push('no access code'); if (!c.cell) m.push('no cellular number for the contact'); } if (m.length) add('info', [g], fullName(c) || 'No contact', m.join(', '), { p: c });
+    });
+    S.meta.events.forEach(e => { const x = f[e.id]; if (x && (x.cut || !x.ok)) out.push({ k: 'cap', gs: [], evId: e.id, ev: e.name, who: '', det: 'The settings allow ' + x.want + ' seats and ' + x.cap + ' are available. In use: Proto ' + x.R + ' and SFR ' + x.S + ' members per team' }); });
+    return out;
   }
 
   /* ---------- audit ---------- */
@@ -336,14 +385,19 @@ var LSA = (function () {
     const w = heldBy(S, g.ev, g.id, R.ms), clash = people.find(p => need(p) > (p.keep || []).length && w[p.t]); if (clash) { const x = new Error('Another team is busy booking table ' + clash.t + ' at this moment. Please choose another table.'); x.code = 'SEATS'; throw x; }
     const bad = giveSeats(seatMap(S, g.ev, g.id), people);
     if (bad.length) { const b = bad[0]; const x = new Error('Table ' + b.t + ' now has only ' + b.free + ' open seat' + (b.free === 1 ? '' : 's') + ', and you need ' + b.want + '. Someone may have just booked there. Please choose again.'); x.code = 'SEATS'; throw x; }
+    const flag = twins(S, g, people.filter(p => p.att === 'Yes')).filter(x => x.kind === 'other');
     const d = diffPeople(g.people, people); people.forEach(p => { delete p.t; delete p.keep; }); g.people = people; g.status = 'booked'; freeHolds(R, g); R.ch.g[g.id] = 1; if (!g.lead || !people.some(p => p.id === g.lead)) g.lead = (people.find(p => /captain/i.test(p.occ)) || people[0]).id;
     if (!g.ref) { const u = {}; S.groups.forEach(x => { if (x.ref) u[x.ref] = 1; }); let c; do { c = 'LSA-' + g.type + Array.from({ length: 5 }, () => ABC[Math.floor(R.env.rnd() * ABC.length)]).join(''); } while (u[c]); g.ref = c; }
     g.at = R.now; g.by = R.who; const n = people.reduce((a, p) => a + p.seats.length, 0), tb = []; people.forEach(p => p.seats.forEach(s => { if (tb.indexOf(s[0]) < 0) tb.push(s[0]); })); tb.sort((a, b) => a - b);
     log(R, more ? 'More seats booked' : was ? 'Confirmed booking changed' : 'Booking confirmed', g, (more ? (n - had) + ' more seats, now ' : '') + n + ' seats, table ' + tb.join(', ') + (why ? '. Reason: ' + why : '') + (d.length ? '. ' + d.join('; ') : ''));
+    flag.forEach(x => log(R, 'Same name booked twice: please check', g, x.w + ' is also booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + '. See the Exceptions tab'));
     R.mail = { g, was }; return n;
   }
   const A = {   // administrators only
     refresh: () => null,
+    twins: (R, a) => twins(R.S, gOf(R, a.id), (a.people || []).slice(0, 200)),
+    /* an administrator has looked at a possible duplicate and it is in order (or takes that back) */
+    exok: (R, a) => { const x = exceptions(R.S).find(e => e.key && e.key === a.key), m = R.S.meta; if (!x) throw new Error('This exception is no longer there. Refresh and look again.'); const live = {}; exceptions(R.S).forEach(e => { if (e.key && (m.okx || {})[e.key]) live[e.key] = m.okx[e.key]; }); if (a.on) live[x.key] = R.who + ', ' + R.now.slice(0, 10); else delete live[x.key]; m.okx = live; R.ch.meta = true; log(R, a.on ? 'Exception checked, in order' : 'Exception opened again', null, EXK[x.k][0] + ': ' + x.who + '. ' + x.det); },
     hold: (R, a) => hold(R, gOf(R, a.id), a.t),
     book: (R, a) => { const g = gOf(R, a.id), e = evOf(R.S, g.ev), why = clean(a.why, 300); if (g.status === 'booked' && !why) throw new Error('Give a reason for changing a confirmed booking.'); doBook(R, g, a.people, true, (isLate(e, R.today) ? 'Within 30 days of the event. ' : '') + why); },
     draft: (R, a) => { const g = gOf(R, a.id); if (g.status === 'booked') throw new Error('This booking is confirmed. Confirm the change instead of saving it as unfinished.'); freeHolds(R, g); saveDraft(R, g, a.people, true); },
@@ -392,6 +446,7 @@ var LSA = (function () {
   function saveDraft(R, g, list, admin) { const p = takePeople(g, list, R.S, admin); const d = diffPeople(g.people, p); p.forEach(x => { delete x.t; x.seats = []; }); g.people = p; if (d.length || g.status === 'open') { g.status = 'draft'; R.ch.g[g.id] = 1; log(R, 'Details saved, not yet confirmed', g, d.join('; ')); } }
   const C = {   // captains only, and only for their own team
     refresh: () => null,
+    twins: (R, a, g) => twins(R.S, g, (a.people || []).slice(0, 200)),
     hold: (R, a, g) => { openFor(R, g); return hold(R, g, a.t, g.status === 'booked'); },
     draft: (R, a, g) => { openFor(R, g); if (g.status === 'booked') throw new Error('Your booking is already confirmed. Confirm the extra seats instead of saving them.'); freeHolds(R, g); saveDraft(R, g, a.people, false); },
     book: (R, a, g) => { openFor(R, g); if (a.sure !== true) throw new Error('Please confirm that the details are correct.'); doBook(R, g, a.people, false, ''); },
@@ -427,6 +482,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nMines Rescue Services South Africa' };
   }
-  return { DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
