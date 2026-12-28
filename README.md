@@ -1,4 +1,4 @@
-# MRS LSA Seat Booking
+# LSA Bookings
 
 Seat booking for the Long Service Awards functions of **Mines Rescue Services South Africa**.
 
@@ -17,7 +17,7 @@ App address: `https://dwdenwilliams9-sudo.github.io/mrs-lsa-booking/`
 
 ## One-time set-up (about 10 minutes)
 
-1. Create a blank Google Sheet called **MRS LSA Seat Booking – Database**. Do not share it with "anyone with the link".
+1. Create a blank Google Sheet called **LSA Bookings – Database**. Do not share it with "anyone with the link".
 2. In the Sheet choose *Extensions → Apps Script*. Replace everything in `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs) and save.
 3. Choose `setup` next to *Run* and click *Run*. Allow the permissions. Then choose `testMail` and *Run* it once: a test email arrives and confirmation emails are allowed.
 4. *Deploy → New deployment → Web app*. *Execute as: Me*. *Who has access: Anyone*. Click *Deploy* and copy the **Web app URL** (ends in `/exec`).
