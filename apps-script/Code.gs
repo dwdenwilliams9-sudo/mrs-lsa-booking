@@ -30,7 +30,7 @@ function textCols(p) { [[1, 9], [40, 2], [53, LSA.COLS.length - 52]].forEach(fun
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return out({ ok: true, app: 'MRS LSA Seat Booking' }); }
-function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd }; }
+function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd, ms: d.getTime() }; }
 let pool = []; function rnd() { if (!pool.length) { const h = Utilities.getUuid().replace(/-/g, ''); pool = [parseInt(h.slice(0, 8), 16), parseInt(h.slice(24, 32), 16)]; } return pool.pop() / 4294967296; }
 
 function doPost(e) {
@@ -39,12 +39,12 @@ function doPost(e) {
   const dev = 'f' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), bad = Number(cache.get(dev)) || 0, all = Number(cache.get('fails')) || 0;
   if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za.' });
   if (all > 60) Utilities.sleep(3000);   // slows down anyone trying many codes
-  const reads = { login: 1, logout: 1, refresh: 1, audit: 1, note: 1 }, write = !reads[req.fn]; let lock = null;
+  const reads = { login: 1, refresh: 1, audit: 1, note: 1 }, write = !reads[req.fn]; let lock = null;
   try {
     if (write) { lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) return out({ ok: false, code: 'BUSY', error: 'Many people are booking at this moment. Nothing was changed. Please try again.' }); }
-    const b = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')), S = loadState(b, write), env = envNow();
+    const b = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')), S = loadState(b, write && req.fn !== 'hold' && req.fn !== 'logout'), env = envNow(); S.holds = JSON.parse(cache.get('holds') || '{}');
     const res = LSA.handle(S, { code: req.code, fn: req.fn === 'audit' ? 'refresh' : req.fn, args: req.args }, env); let mail = null;
-    commit(b, S, res.ch); if (lock) { SpreadsheetApp.flush(); lock.releaseLock(); lock = null; }
+    commit(b, S, res.ch); if (res.ch.holds) cache.put('holds', JSON.stringify(S.holds), 1200); if (lock) { SpreadsheetApp.flush(); lock.releaseLock(); lock = null; }
     if (res.mail) mail = sendMail(b, S, res.mail, env);
     if (req.fn === 'audit') { if (res.view.role !== 'admin') throw new Error('Unknown request.'); res.out = readAudit(b); }
     return out({ ok: true, data: { view: res.view, out: res.out, mail: mail } });
@@ -57,7 +57,7 @@ function doPost(e) {
 function rowsOf(s, first, n) { const l = s.getLastRow(); return l < first ? [] : s.getRange(first, 1, l - first + 1, n).getValues(); }
 /** Reading is served from a short-lived copy, so that logging in stays quick; every change reads the sheet itself. */
 function loadState(b, fresh) {
-  const c = CacheService.getScriptCache();
+  const c = CacheService.getScriptCache(), gen = c.get('gen');
   if (!fresh) { const n = Number(c.get('st_n')); if (n) { const k = []; for (let i = 0; i < n; i++) k.push('st_' + c.get('st_v') + '_' + i); const p = c.getAll(k); if (k.every(function (x) { return p[x]; })) return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(k.map(function (x) { return p[x]; }).join('')), 'application/x-gzip')).getDataAsString()); } }
   const S = { meta: null, groups: [], blocks: {} }; rowsOf(b.getSheetByName(T_S), 2, 2).forEach(function (r) { if (r[0] === 'meta') S.meta = JSON.parse(String(r[1])); }); if (!S.meta) throw new Error('The database is not set up yet.');
   if (S.meta.listsApart) { S.meta.lists = { stations: [], regions: [], teams: [], occ: LSA.OCC }; const j = rowsOf(b.getSheetByName(T_S), 2, 2).filter(function (r) { return String(r[0]).indexOf('lists') === 0; }).map(function (r) { return String(r[1]).slice(1); }).join(''); if (j) S.meta.lists = JSON.parse(j); }
@@ -65,7 +65,7 @@ function loadState(b, fresh) {
   const G = {}; rowsOf(b.getSheetByName(T_G), 2, H_G.length).forEach(function (r, i) { if (!r[0]) return; const v = r.map(function (x) { return String(x); }), g = { id: v[0], code: v[1], type: v[2], n: Number(v[3]) || 1, team: v[4], st: v[5], rg: v[6], ev: v[7], limit: Number(v[8]) || 0, status: v[9] || 'open', ref: v[10], at: v[11], by: v[12], lead: v[13], o: Number(v[14]) || 0, people: [] }; G[g.id] = g; S.groups.push(g); });
   rowsOf(b.getSheetByName(T_P), FIRST, LSA.COLS.length).forEach(function (r, i) { const x = LSA.fromRow(r); if (x.gid && G[x.gid] && x.p.id) G[x.gid].people.push(x.p); });
   rowsOf(b.getSheetByName(T_B), 2, 4).forEach(function (r) { if (r[0]) { const e = S.blocks[r[0]] = S.blocks[r[0]] || {}; (e[r[1]] = e[r[1]] || {})[r[2]] = String(r[3]); } });
-  if (!fresh) stash(S); return S;
+  if (!fresh && c.get('gen') === gen) stash(S); return S;   // not when somebody saved while this was being read
 }
 function stash(S) { try { const c = CacheService.getScriptCache(), z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(S), 'text/plain')).getBytes()), v = Utilities.getUuid().slice(0, 8), o = {}; let n = 0; for (let i = 0; i < z.length; i += 95000) o['st_' + v + '_' + n++] = z.slice(i, i + 95000); c.putAll(o, 300); c.put('st_v', v, 300); c.put('st_n', String(n), 300); } catch (e) { CacheService.getScriptCache().remove('st_n'); } }
 const plain = function (v) { return typeof v === 'string' && /^[=+@-]/.test(v) ? "'" + v : v; };
@@ -93,7 +93,7 @@ function commit(b, S, ch) {
     }
   }
   if (Object.keys(ch.blocks).length) { touched = true; const s = b.getSheetByName(T_B), v = []; Object.keys(S.blocks).forEach(function (e) { Object.keys(S.blocks[e]).forEach(function (t) { Object.keys(S.blocks[e][t]).forEach(function (q) { v.push([e, Number(t), Number(q), S.blocks[e][t][q]]); }); }); }); if (s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, 4).clearContent(); put(s, 2, v); }
-  if (touched) CacheService.getScriptCache().remove('st_n');
+  if (touched) { const c = CacheService.getScriptCache(); c.put('gen', Utilities.getUuid(), 21600); c.remove('st_n'); }
   addAudit(b, ch.audit);
 }
 /** appendRow is safe when several people write at the same moment */
@@ -161,7 +161,7 @@ var LSA = (function () {
      16 m x 4 m dance floor in front of it and a clear passage to the back. Table 1 is in the front row, table 100 at the back.
      Doors: [x, y, direction it opens, double, kind]; kind 'in' = entrance, 'x' = marked red on the drawing (emergency exit). */
   const VENUE = { box: [-2, -1.6, 85, 66.8], stage: [34.5, 49.1, 11.55, 4.6], floor: [32.3, 45.1, 16, 4], pass: [38.7, 17.2, 3.2, 27.9],
-    screens: [[24.9, 51.7, 5.2, 0.9], [50.9, 51.7, 5.2, 0.9], [35.4, 53.9, 9.7, 0.7]], stairs: [[73.1, 24.6, 3.4, 3.6], [73.1, 43.9, 3.4, 3.7]],
+    screens: [[14.5, 51.7, 5.2, 0.9], [24.9, 51.7, 5.2, 0.9], [50.9, 51.7, 5.2, 0.9], [61.3, 51.7, 5.2, 0.9], [35.4, 53.9, 9.7, 0.7]], stairs: [[73.1, 24.6, 3.4, 3.6], [73.1, 43.9, 3.4, 3.7]],
     wall: [[6.15, 13.44], [18.05, 13.54], [18.05, 15.18], [23.49, 15.18], [23.49, 12.82], [24.72, 13.54], [42.97, 13.33], [48.21, 7.9], [50.56, 7.9], [50.56, 0.1], [51.9, 0.1], [51.9, 5.74], [53.13, 4.51], [54.56, 6.05], [68.31, 6.05], [73.44, 11.18], [73.44, 18.36], [76.62, 18.36], [76.62, 56.3], [76.5, 53.85], [75.9, 53.85], [68, 61.23], [53.13, 61.23], [50.67, 63.59], [48.21, 63.59], [43.18, 58.67], [9.85, 58.87], [4.92, 53.85], [4, 54.77], [0, 50.77], [0, 21.23], [6.15, 15.18]],
     hall: [[3.59, 20.72], [7.28, 17.13], [54.67, 17.13], [58.46, 13.33], [65.85, 13.33], [74.87, 22.36], [76.62, 24.1], [76.62, 47.9], [65.95, 58.87], [58.46, 58.87], [54.87, 55.18], [7.28, 55.18], [3.59, 51.38]],
     doors: [[19.18, 15.18, 0, 1, ''], [37.85, 13.44, 180, 1, ''], [26.77, 58.77, 180, 1, ''], [52.31, 62.77, 135, 1, ''], [56.92, 61.23, 180, 1, ''], [59.69, 6.05, 0, 1, ''], [62.87, 6.05, 0, 1, ''], [75.69, 21.74, 135, 1, ''], [33.44, 13.44, 180, 1, ''], [0, 29.85, -90, 1, ''], [0, 32.31, -90, 1, ''], [0, 34.77, -90, 1, ''], [0, 37.33, -90, 1, ''], [0, 39.79, -90, 1, ''], [0, 42.26, -90, 1, ''], [5.95, 14.05, -45, 0, ''], [75.08, 29.33, 90, 0, ''], [75.08, 42.67, 90, 0, ''], [51.18, 0.1, 0, 0, ''], [50.56, 2.26, 90, 0, ''], [50.56, 4.1, 90, 0, ''], [50.56, 5.13, -90, 0, ''], [50.56, 7.18, -90, 0, ''], [24.1, 13.13, 180, 0, 'x'], [34.56, 13.44, 180, 0, 'x'], [0.51, 21.95, 90, 0, 'x'], [0.51, 50.15, 90, 0, 'x'], [23.38, 58.87, 0, 0, 'x'], [39.18, 58.67, 0, 0, 'x'], [44.31, 59.79, 45, 0, 'x'], [52.51, 5.13, 135, 0, 'x'], [76.62, 19.59, 90, 1, 'in'], [76.62, 50.05, 90, 1, 'in'], [76.62, 52.51, 90, 1, 'in'], [76.62, 55.08, 90, 1, 'in']] };
@@ -181,9 +181,17 @@ var LSA = (function () {
     return m;
   }
   const freeSeats = (m, t) => { const o = []; for (let s = 1; s <= SEATS; s++) if (!m[t][s]) o.push(s); return o; };
-  function mapView(S, g) {   // what a captain may see: free, taken or own – never names
-    const m = seatMap(S, g.ev), o = {};
-    for (let t = 1; t <= TABLES; t++) { let s = ''; for (let i = 1; i <= SEATS; i++) { const x = m[t][i]; s += !x ? '.' : x.g === g.id ? 'm' : 'x'; } o[t] = s; }
+  /* While a team chooses, its tables are kept for that team only, so two teams can never book the same table at the same moment. S.holds = {event: {table: {g: team, x: until}}} */
+  const HOLD = 10 * 60000;
+  function heldBy(S, ev, skip, ms) { const h = (S.holds || {})[ev] || {}, o = {}; Object.keys(h).forEach(t => { if (h[t].x > ms && h[t].g !== skip) o[t] = h[t].g; }); return o; }
+  function freeHolds(R, g) { const h = R.S.holds || {}; Object.keys(h).forEach(e => { Object.keys(h[e]).forEach(t => { if (h[e][t].g === g.id || h[e][t].x <= R.ms) { delete h[e][t]; R.ch.holds = true; } }); }); }
+  function hold(R, g, list) {
+    freeHolds(R, g); const S = R.S, o = heldBy(S, g.ev, g.id, R.ms), m = seatMap(S, g.ev, g.id), out = { held: [], lost: [] }; S.holds = S.holds || {}; const h = S.holds[g.ev] = S.holds[g.ev] || {};
+    [...new Set((list || []).map(Number))].filter(t => t >= 1 && t <= TABLES).slice(0, 10).forEach(t => { if (o[t] || !freeSeats(m, t).length) out.lost.push(t); else { h[t] = { g: g.id, x: R.ms + HOLD }; out.held.push(t); R.ch.holds = true; } }); return out;
+  }
+  function mapView(S, g, ms) {   // what a captain may see: free, taken, own, or being chosen by another team (h) – never names
+    const m = seatMap(S, g.ev), o = {}, w = heldBy(S, g.ev, g.id, ms || Date.now());
+    for (let t = 1; t <= TABLES; t++) { let s = ''; for (let i = 1; i <= SEATS; i++) { const x = m[t][i]; s += !x ? (w[t] ? 'h' : '.') : x.g === g.id ? 'm' : 'x'; } o[t] = s; }
     return o;
   }
   /** give each person at a table seat numbers; a couple always sits side by side when the table allows it */
@@ -364,16 +372,17 @@ var LSA = (function () {
   }
 
   /* ---------- requests ---------- */
-  function capView(R, g) { const e = evOf(R.S, g.ev); return { role: 'captain', type: g.type, group: strip(g), event: Object.assign({}, e, { closes: closeOf(e) }), closed: R.today > closeOf(e), limit: limitOf(R.S, g), lims: R.S.meta.lim, contact: R.S.meta.contact, map: mapView(R.S, g) }; }
+  function capView(R, g) { const e = evOf(R.S, g.ev); return { role: 'captain', type: g.type, group: strip(g), event: Object.assign({}, e, { closes: closeOf(e) }), closed: R.today > closeOf(e), limit: limitOf(R.S, g), lims: R.S.meta.lim, contact: R.S.meta.contact, map: mapView(R.S, g, R.ms) }; }
   const strip = g => { const o = JSON.parse(JSON.stringify(g)); delete o.code; return o; };
   /** what a viewing-only administrator receives: everything except the access codes, because a code gives the right to book */
   function noCodes(S) { const o = JSON.parse(JSON.stringify(S)); o.groups.forEach(g => { g.code = ''; }); o.meta.admins.forEach(a => { a.code = ''; }); return o; }
   function doBook(R, g, list, admin, why) {
     const S = R.S, was = g.status === 'booked', people = takePeople(g, list, S, admin), er = checkPeople(S, g, people, admin); if (er.length) throw new Error(er[0].m);
     const seatless = people.find(p => need(p) && !p.t); if (seatless) throw new Error('Choose a table for ' + fullName(seatless) + '.');
+    const w = heldBy(S, g.ev, g.id, R.ms), clash = people.find(p => need(p) && w[p.t]); if (clash) { const x = new Error('Another team is busy booking table ' + clash.t + ' at this moment. Please choose another table.'); x.code = 'SEATS'; throw x; }
     const bad = giveSeats(seatMap(S, g.ev, g.id), people);
     if (bad.length) { const b = bad[0]; const x = new Error('Table ' + b.t + ' now has only ' + b.free + ' open seat' + (b.free === 1 ? '' : 's') + ', and you need ' + b.want + '. Someone may have just booked there. Please choose again.'); x.code = 'SEATS'; throw x; }
-    const d = diffPeople(g.people, people); people.forEach(p => { delete p.t; }); g.people = people; g.status = 'booked'; R.ch.g[g.id] = 1; if (!g.lead || !people.some(p => p.id === g.lead)) g.lead = (people.find(p => /captain/i.test(p.occ)) || people[0]).id;
+    const d = diffPeople(g.people, people); people.forEach(p => { delete p.t; }); g.people = people; g.status = 'booked'; freeHolds(R, g); R.ch.g[g.id] = 1; if (!g.lead || !people.some(p => p.id === g.lead)) g.lead = (people.find(p => /captain/i.test(p.occ)) || people[0]).id;
     if (!g.ref) { const u = {}; S.groups.forEach(x => { if (x.ref) u[x.ref] = 1; }); let c; do { c = 'LSA-' + g.type + Array.from({ length: 5 }, () => ABC[Math.floor(R.env.rnd() * ABC.length)]).join(''); } while (u[c]); g.ref = c; }
     g.at = R.now; g.by = R.who; const n = people.reduce((a, p) => a + p.seats.length, 0), tb = []; people.forEach(p => p.seats.forEach(s => { if (tb.indexOf(s[0]) < 0) tb.push(s[0]); })); tb.sort((a, b) => a - b);
     log(R, was ? 'Confirmed booking changed' : 'Booking confirmed', g, n + ' seats, table ' + tb.join(', ') + (why ? '. Reason: ' + why : '') + (d.length ? '. ' + d.join('; ') : ''));
@@ -381,13 +390,14 @@ var LSA = (function () {
   }
   const A = {   // administrators only
     refresh: () => null,
+    hold: (R, a) => hold(R, gOf(R, a.id), a.t),
     book: (R, a) => { const g = gOf(R, a.id), e = evOf(R.S, g.ev), why = clean(a.why, 300); if (g.status === 'booked' && !why) throw new Error('Give a reason for changing a confirmed booking.'); doBook(R, g, a.people, true, (isLate(e, R.today) ? 'Within 30 days of the event. ' : '') + why); },
-    draft: (R, a) => { const g = gOf(R, a.id); if (g.status === 'booked') throw new Error('This booking is confirmed. Confirm the change instead of saving it as unfinished.'); saveDraft(R, g, a.people, true); },
+    draft: (R, a) => { const g = gOf(R, a.id); if (g.status === 'booked') throw new Error('This booking is confirmed. Confirm the change instead of saving it as unfinished.'); freeHolds(R, g); saveDraft(R, g, a.people, true); },
     cancel: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300); if (!why) throw new Error('Give a reason for cancelling the booking.'); const n = g.people.reduce((x, p) => x + (p.seats || []).length, 0); g.people.forEach(p => { p.seats = []; }); log(R, 'Booking cancelled', g, n + ' seats released. Reason: ' + why); g.status = 'draft'; g.ref = ''; g.at = ''; g.by = ''; R.ch.g[g.id] = 1; },
     block: (R, a) => {
-      const ev = evOf(R.S, a.ev).id, m = seatMap(R.S, ev), b = R.S.blocks[ev] = R.S.blocks[ev] || {}, why = clean(a.why, 80) || 'Reserved'; let n = 0, k = 0; const ts = {};
-      (a.seats || []).forEach(x => { const t = Number(x[0]), s = Number(x[1]); if (!(t >= 1 && t <= TABLES && s >= 1 && s <= SEATS)) return; const o = m[t][s]; if (a.on) { if (o && o.g) { k++; return; } (b[t] = b[t] || {})[s] = why; } else if (b[t]) { delete b[t][s]; if (!Object.keys(b[t]).length) delete b[t]; } n++; ts[t] = 1; });
-      R.ch.blocks[ev] = 1; log(R, a.on ? 'Seats reserved' : 'Seats released', null, evOf(R.S, ev).name + ', table ' + Object.keys(ts).join(', ') + ': ' + n + ' seats' + (a.on ? ' (' + why + ')' : '') + (k ? '. ' + k + ' booked seats were left alone' : '')); return { n, skipped: k };
+      const ev = evOf(R.S, a.ev).id, m = seatMap(R.S, ev), w = heldBy(R.S, ev, '', R.ms), b = R.S.blocks[ev] = R.S.blocks[ev] || {}, why = clean(a.why, 80) || 'Reserved'; let n = 0, k = 0; const ts = {};
+      (a.seats || []).forEach(x => { const t = Number(x[0]), s = Number(x[1]); if (!(t >= 1 && t <= TABLES && s >= 1 && s <= SEATS)) return; const o = m[t][s]; if (a.on) { if ((o && o.g) || w[t]) { k++; return; } (b[t] = b[t] || {})[s] = why; } else if (b[t]) { delete b[t][s]; if (!Object.keys(b[t]).length) delete b[t]; } n++; ts[t] = 1; });
+      R.ch.blocks[ev] = 1; log(R, a.on ? 'Seats reserved' : 'Seats released', null, evOf(R.S, ev).name + ', table ' + Object.keys(ts).join(', ') + ': ' + n + ' seats' + (a.on ? ' (' + why + ')' : '') + (k ? '. ' + k + ' seats that are booked, or being booked now, were left alone' : '')); return { n, skipped: k };
     },
     code: (R, a) => { const g = gOf(R, a.id); if (g.type === 'G') throw new Error('Management and guest bookings are made by the administrators, so they have no access code.'); const had = !!g.code; g.code = newCode(R.S, g.type, R.env); if (!g.lead && g.people.length) g.lead = (g.people.find(p => /vice/i.test(p.occ)) || g.people[0]).id; R.ch.g[g.id] = 1; log(R, had ? 'Access code replaced' : 'Access code made', g, 'For ' + fullName(captain(g))); },
     limit: (R, a) => { const g = gOf(R, a.id), n = Math.max(0, Math.min(200, Math.floor(Number(a.n)) || 0)); log(R, 'Seat limit changed', g, (limitOf(R.S, g) || 'none') + ' to ' + (n || R.S.meta.lim[g.type] || 'none') + ' members'); g.limit = n; R.ch.g[g.id] = 1; },
@@ -414,7 +424,8 @@ var LSA = (function () {
   function saveDraft(R, g, list, admin) { const p = takePeople(g, list, R.S, admin); const d = diffPeople(g.people, p); p.forEach(x => { delete x.t; x.seats = []; }); g.people = p; if (d.length || g.status === 'open') { g.status = 'draft'; R.ch.g[g.id] = 1; log(R, 'Details saved, not yet confirmed', g, d.join('; ')); } }
   const C = {   // captains only, and only for their own team
     refresh: () => null,
-    draft: (R, a, g) => { openFor(R, g); saveDraft(R, g, a.people, false); },
+    hold: (R, a, g) => { openFor(R, g); return hold(R, g, a.t); },
+    draft: (R, a, g) => { openFor(R, g); freeHolds(R, g); saveDraft(R, g, a.people, false); },
     book: (R, a, g) => { openFor(R, g); if (a.sure !== true) throw new Error('Please confirm that the details are correct.'); doBook(R, g, a.people, false, ''); },
     note: (R, a, g) => { log(R, a.act === 'wa' ? 'WhatsApp message opened' : 'Booking confirmation downloaded', g, ''); }
   };
@@ -422,13 +433,13 @@ var LSA = (function () {
 
   /** One request. S is changed in place; the result lists what must be saved. env: {now: ISO text, today, rnd()} */
   function handle(S, req, env) {
-    const code = String(req.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), R = { S, env, now: env.now, today: env.today, ch: { g: {}, gone: [], blocks: {}, meta: false, audit: [] }, mail: null };
+    const code = String(req.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), R = { S, env, now: env.now, today: env.today, ms: env.ms || Date.now(), ch: { g: {}, gone: [], blocks: {}, meta: false, audit: [], holds: false }, mail: null };
     const ad = /^M[A-Z0-9]{5}$/.test(code) ? S.meta.admins.find(a => a.active && a.code === code) : null, g = !ad && /^[RS][A-Z0-9]{5}$/.test(code) ? S.groups.find(x => x.code === code) : null;
     if (!ad && !g) { const x = new Error('That access code was not recognised. If you have forgotten your code, please contact ' + S.meta.contact + '.'); x.code = 'AUTH'; throw x; }
     const seq = S.meta.seq; let out = null, view;
     if (ad) { R.who = ad.name; R.role = ad.view ? 'Administrator (viewing only)' : 'Administrator'; if (req.fn === 'login') log(R, 'Logged in', null, ''); else if (req.fn === 'logout') log(R, 'Logged out', null, ''); else { if (!Object.prototype.hasOwnProperty.call(A, req.fn)) throw new Error('Unknown request.'); if (ad.view && req.fn !== 'refresh' && req.fn !== 'note') { const x = new Error('Your access is for viewing only.'); x.code = 'VIEW'; throw x; } out = A[req.fn](R, req.args || {}); }
       view = { role: 'admin', me: ad.name, viewer: !!ad.view, state: ad.view ? noCodes(S) : S }; }
-    else { const cp = captain(g); R.who = fullName(cp); R.role = g.type === 'R' ? 'RTM Captain' : 'SFR Captain'; if (req.fn === 'login') log(R, 'Logged in', g, ''); else if (req.fn === 'logout') log(R, 'Logged out', g, ''); else { if (!Object.prototype.hasOwnProperty.call(C, req.fn)) throw new Error('Unknown request.'); out = C[req.fn](R, req.args || {}, g); }
+    else { const cp = captain(g); R.who = fullName(cp); R.role = g.type === 'R' ? 'RTM Captain' : 'SFR Captain'; if (req.fn === 'login') log(R, 'Logged in', g, ''); else if (req.fn === 'logout') { freeHolds(R, g); log(R, 'Logged out', g, ''); } else { if (!Object.prototype.hasOwnProperty.call(C, req.fn)) throw new Error('Unknown request.'); out = C[req.fn](R, req.args || {}, g); }
       view = capView(R, g); }
     if (S.meta.seq !== seq) R.ch.meta = true;
     let mail = null; if (R.mail) { const c = captain(R.mail.g), m = message(S, R.mail.g, R.mail.was); mail = { to: mailOk(c.email) ? c.email : '', subject: m.subject, body: m.body, g: R.mail.g, who: R.who, role: R.role }; }
@@ -439,6 +450,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nA confirmed booking cannot be changed in the app. If something changes, please email ' + S.meta.contact + ' in good time. Changes within 30 calendar days before the event are not permitted.\n\nMines Rescue Services South Africa' };
   }
-  return { handle, plan, newState, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;

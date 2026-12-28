@@ -30,7 +30,7 @@ function textCols(p) { [[1, 9], [40, 2], [53, LSA.COLS.length - 52]].forEach(fun
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return out({ ok: true, app: 'MRS LSA Seat Booking' }); }
-function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd }; }
+function envNow() { const d = new Date(); return { now: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss'), today: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), rnd: rnd, ms: d.getTime() }; }
 let pool = []; function rnd() { if (!pool.length) { const h = Utilities.getUuid().replace(/-/g, ''); pool = [parseInt(h.slice(0, 8), 16), parseInt(h.slice(24, 32), 16)]; } return pool.pop() / 4294967296; }
 
 function doPost(e) {
@@ -39,12 +39,12 @@ function doPost(e) {
   const dev = 'f' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), bad = Number(cache.get(dev)) || 0, all = Number(cache.get('fails')) || 0;
   if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za.' });
   if (all > 60) Utilities.sleep(3000);   // slows down anyone trying many codes
-  const reads = { login: 1, logout: 1, refresh: 1, audit: 1, note: 1 }, write = !reads[req.fn]; let lock = null;
+  const reads = { login: 1, refresh: 1, audit: 1, note: 1 }, write = !reads[req.fn]; let lock = null;
   try {
     if (write) { lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) return out({ ok: false, code: 'BUSY', error: 'Many people are booking at this moment. Nothing was changed. Please try again.' }); }
-    const b = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')), S = loadState(b, write), env = envNow();
+    const b = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')), S = loadState(b, write && req.fn !== 'hold' && req.fn !== 'logout'), env = envNow(); S.holds = JSON.parse(cache.get('holds') || '{}');
     const res = LSA.handle(S, { code: req.code, fn: req.fn === 'audit' ? 'refresh' : req.fn, args: req.args }, env); let mail = null;
-    commit(b, S, res.ch); if (lock) { SpreadsheetApp.flush(); lock.releaseLock(); lock = null; }
+    commit(b, S, res.ch); if (res.ch.holds) cache.put('holds', JSON.stringify(S.holds), 1200); if (lock) { SpreadsheetApp.flush(); lock.releaseLock(); lock = null; }
     if (res.mail) mail = sendMail(b, S, res.mail, env);
     if (req.fn === 'audit') { if (res.view.role !== 'admin') throw new Error('Unknown request.'); res.out = readAudit(b); }
     return out({ ok: true, data: { view: res.view, out: res.out, mail: mail } });
@@ -57,7 +57,7 @@ function doPost(e) {
 function rowsOf(s, first, n) { const l = s.getLastRow(); return l < first ? [] : s.getRange(first, 1, l - first + 1, n).getValues(); }
 /** Reading is served from a short-lived copy, so that logging in stays quick; every change reads the sheet itself. */
 function loadState(b, fresh) {
-  const c = CacheService.getScriptCache();
+  const c = CacheService.getScriptCache(), gen = c.get('gen');
   if (!fresh) { const n = Number(c.get('st_n')); if (n) { const k = []; for (let i = 0; i < n; i++) k.push('st_' + c.get('st_v') + '_' + i); const p = c.getAll(k); if (k.every(function (x) { return p[x]; })) return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(k.map(function (x) { return p[x]; }).join('')), 'application/x-gzip')).getDataAsString()); } }
   const S = { meta: null, groups: [], blocks: {} }; rowsOf(b.getSheetByName(T_S), 2, 2).forEach(function (r) { if (r[0] === 'meta') S.meta = JSON.parse(String(r[1])); }); if (!S.meta) throw new Error('The database is not set up yet.');
   if (S.meta.listsApart) { S.meta.lists = { stations: [], regions: [], teams: [], occ: LSA.OCC }; const j = rowsOf(b.getSheetByName(T_S), 2, 2).filter(function (r) { return String(r[0]).indexOf('lists') === 0; }).map(function (r) { return String(r[1]).slice(1); }).join(''); if (j) S.meta.lists = JSON.parse(j); }
@@ -65,7 +65,7 @@ function loadState(b, fresh) {
   const G = {}; rowsOf(b.getSheetByName(T_G), 2, H_G.length).forEach(function (r, i) { if (!r[0]) return; const v = r.map(function (x) { return String(x); }), g = { id: v[0], code: v[1], type: v[2], n: Number(v[3]) || 1, team: v[4], st: v[5], rg: v[6], ev: v[7], limit: Number(v[8]) || 0, status: v[9] || 'open', ref: v[10], at: v[11], by: v[12], lead: v[13], o: Number(v[14]) || 0, people: [] }; G[g.id] = g; S.groups.push(g); });
   rowsOf(b.getSheetByName(T_P), FIRST, LSA.COLS.length).forEach(function (r, i) { const x = LSA.fromRow(r); if (x.gid && G[x.gid] && x.p.id) G[x.gid].people.push(x.p); });
   rowsOf(b.getSheetByName(T_B), 2, 4).forEach(function (r) { if (r[0]) { const e = S.blocks[r[0]] = S.blocks[r[0]] || {}; (e[r[1]] = e[r[1]] || {})[r[2]] = String(r[3]); } });
-  if (!fresh) stash(S); return S;
+  if (!fresh && c.get('gen') === gen) stash(S); return S;   // not when somebody saved while this was being read
 }
 function stash(S) { try { const c = CacheService.getScriptCache(), z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(S), 'text/plain')).getBytes()), v = Utilities.getUuid().slice(0, 8), o = {}; let n = 0; for (let i = 0; i < z.length; i += 95000) o['st_' + v + '_' + n++] = z.slice(i, i + 95000); c.putAll(o, 300); c.put('st_v', v, 300); c.put('st_n', String(n), 300); } catch (e) { CacheService.getScriptCache().remove('st_n'); } }
 const plain = function (v) { return typeof v === 'string' && /^[=+@-]/.test(v) ? "'" + v : v; };
@@ -93,7 +93,7 @@ function commit(b, S, ch) {
     }
   }
   if (Object.keys(ch.blocks).length) { touched = true; const s = b.getSheetByName(T_B), v = []; Object.keys(S.blocks).forEach(function (e) { Object.keys(S.blocks[e]).forEach(function (t) { Object.keys(S.blocks[e][t]).forEach(function (q) { v.push([e, Number(t), Number(q), S.blocks[e][t][q]]); }); }); }); if (s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, 4).clearContent(); put(s, 2, v); }
-  if (touched) CacheService.getScriptCache().remove('st_n');
+  if (touched) { const c = CacheService.getScriptCache(); c.put('gen', Utilities.getUuid(), 21600); c.remove('st_n'); }
   addAudit(b, ch.audit);
 }
 /** appendRow is safe when several people write at the same moment */
