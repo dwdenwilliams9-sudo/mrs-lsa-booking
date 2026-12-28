@@ -3,6 +3,8 @@
 var LSA = (function () {
   'use strict';
   const OCC = ['RTM Captain', 'RTM Vice', 'RTM Member', 'SFR Captain', 'SFR Vice', 'SFR Member', 'Proto Manager', 'SFR Manager', 'Liaision', 'GM', 'MNGMNT', 'MRS Staff', 'Old Boys', 'CEO', 'COO', 'CFO', 'MRS Board Members'];
+  const DIET = ['None/Normal', 'Vegetarian', 'Vegan', 'Kosher', 'Halal'], dietOk = v => DIET.indexOf(v) >= 0 ? v : DIET[0];   // validation list; the first is the default
+  const dietTxt = p => dietOk(p.diet) + (p.partner === 'Yes' ? '; partner: ' + dietOk(p.diet2) : '');
   const AW = ['Proto 5 Yr', 'Proto 10 Yr', 'Proto 15 Yr', 'Proto 20 Yr', 'Proto 25 Yr', 'SFR 5 Yr', 'SFR 10 Yr', 'SFR 15 Yr', 'SFR 20 Yr', 'SFR 25 Yr'];
   const TYPES = { R: 'Proto (RTM)', S: 'SFR', G: 'Management and guests' };
   const TABLES = 100, SEATS = 10;
@@ -180,7 +182,7 @@ var LSA = (function () {
       const o = old[q.id] && !seen[q.id] ? old[q.id] : null; if (o) seen[o.id] = 1;
       const p = o ? JSON.parse(JSON.stringify(o)) : { id: nextId(S, 'p'), exp: 0, aw0: '', src: admin ? 'administrator' : 'captain', seats: [] };
       p.name = clean(q.name, 60); p.sur = clean(q.sur, 60); p.occ = occFix(q.occ); p.cell = cell(q.cell); p.alt = cell(q.alt); p.email = clean(q.email, 100);
-      p.att = yn(q.att); p.partner = yn(q.partner); p.aw = AW.indexOf(q.aw) >= 0 ? q.aw : ''; p.t = Math.floor(Number(q.t)) || 0; return p;
+      p.att = yn(q.att); p.partner = yn(q.partner); p.diet = dietOk(q.diet); p.diet2 = p.partner === 'Yes' ? dietOk(q.diet2) : ''; p.aw = AW.indexOf(q.aw) >= 0 ? q.aw : ''; p.t = Math.floor(Number(q.t)) || 0; return p;
     });
     g.people.forEach(p => { if (!seen[p.id]) { if (p.src === 'file') { const k = JSON.parse(JSON.stringify(p)); k.att = 'No'; k.partner = ''; k.t = 0; out.push(k); } } });
     return out;
@@ -188,7 +190,7 @@ var LSA = (function () {
   /** a captain who books more seats later: everybody with a seat stays as confirmed; only a partner may still be added */
   function keepBooked(g, people) {
     const o = {}, seen = {}; g.people.forEach(p => { if ((p.seats || []).length) o[p.id] = p; });
-    const fix = (q, p) => { seen[q.id] = 1; const k = JSON.parse(JSON.stringify(q)); k.keep = q.seats.slice(); k.t = q.seats[0][0]; if (q.partner !== 'Yes' && p && p.partner === 'Yes') k.partner = 'Yes'; return k; };
+    const fix = (q, p) => { seen[q.id] = 1; const k = JSON.parse(JSON.stringify(q)); k.keep = q.seats.slice(); k.t = q.seats[0][0]; if (q.partner !== 'Yes' && p && p.partner === 'Yes') { k.partner = 'Yes'; k.diet2 = dietOk(p.diet2); } return k; };
     const out = people.map(p => o[p.id] ? fix(o[p.id], p) : p); Object.keys(o).forEach(id => { if (!seen[id]) out.push(fix(o[id])); }); return out;
   }
   function checkPeople(S, g, people, admin) {
@@ -213,12 +215,12 @@ var LSA = (function () {
   }
 
   /* ---------- audit ---------- */
-  const FN = { name: 'Name', sur: 'Surname', occ: 'Occupation', cell: 'Cell', alt: 'Alternative no.', email: 'Email', att: 'Attending', partner: 'Partner', aw: 'Award' };
+  const FN = { name: 'Name', sur: 'Surname', occ: 'Occupation', cell: 'Cell', alt: 'Alternative no.', email: 'Email', att: 'Attending', partner: 'Partner', aw: 'Award', diet: 'Dietary requirements', diet2: 'Partner dietary requirements' };
   function log(R, act, g, det) { R.ch.audit.push({ at: R.now, who: R.who, role: R.role, act, team: g ? groupName(g) : '', ev: g ? evOf(R.S, g.ev).name : '', ref: g && g.ref || '', det: String(det || '').slice(0, 1500) }); }
   const tabs = p => { const o = []; (p.seats || []).forEach(s => { if (o.indexOf(s[0]) < 0) o.push(s[0]); }); return o.join(', '); };
   function diffPeople(a, b) {
     const o = {}, d = []; a.forEach(p => { o[p.id] = p; });
-    b.forEach(p => { const q = o[p.id]; if (!q) { d.push('Added ' + fullName(p)); return; } const c = Object.keys(FN).filter(k => (q[k] || '') !== (p[k] || '')).map(k => FN[k] + ': ' + (q[k] || 'blank') + ' to ' + (p[k] || 'blank')); if (tabs(q) !== tabs(p)) c.push('Table: ' + (tabs(q) || 'none') + ' to ' + (tabs(p) || 'none')); if (c.length) d.push(fullName(p) + ' (' + c.join('; ') + ')'); });
+    b.forEach(p => { const q = o[p.id]; if (!q) { d.push('Added ' + fullName(p)); return; } const c = Object.keys(FN).filter(k => (q[k] || '') !== (p[k] || '') && !(/^diet/.test(k) && dietOk(q[k]) === dietOk(p[k]))).map(k => FN[k] + ': ' + (q[k] || 'blank') + ' to ' + (p[k] || 'blank')); if (tabs(q) !== tabs(p)) c.push('Table: ' + (tabs(q) || 'none') + ' to ' + (tabs(p) || 'none')); if (c.length) d.push(fullName(p) + ' (' + c.join('; ') + ')'); });
     const n = {}; b.forEach(p => { n[p.id] = 1; }); a.forEach(p => { if (!n[p.id]) d.push('Removed ' + fullName(p)); }); return d;
   }
 
@@ -273,7 +275,7 @@ var LSA = (function () {
     Object.keys(have).forEach(k => { if (!inF[k] && have[k].p.src === 'file') P.gone.push({ w: fullName(have[k].p), team: have[k].g.team, ref: have[k].g.ref, st: have[k].g.status }); });
     return P;
   }
-  function person(S, r) { return { id: nextId(S, 'p'), k: r.k, name: r.name, sur: r.sur, occ: r.occ, cell: r.cell, alt: r.alt, email: r.email, att: '', partner: '', aw: r.aw || '', aw0: r.aw || '', exp: Number(r.exp) || 0, pt: r.pt || '', src: 'file', seats: [] }; }
+  function person(S, r) { return { id: nextId(S, 'p'), k: r.k, name: r.name, sur: r.sur, occ: r.occ, cell: r.cell, alt: r.alt, email: r.email, att: '', partner: '', aw: r.aw || '', diet: dietOk(r.diet), diet2: '', aw0: r.aw || '', exp: Number(r.exp) || 0, pt: r.pt || '', src: 'file', seats: [] }; }
   function apply(R, a) {
     const S = R.S, P = plan(S, a.rows, a.lists), pick = {}; (a.force || []).forEach(k => { pick[k] = 1; });
     if (pick && (a.force || []).length && a.confirm !== 'OVERWRITE') throw new Error('The overwrite was not confirmed a second time, so nothing was changed.');
@@ -304,7 +306,7 @@ var LSA = (function () {
 
   /* ---------- the database row: same columns as "Actual Data RSVP", extra fields to the right ---------- */
   const COLS = ['Station', 'Region', 'Team / Mine', 'Name', 'Surname', 'Occupation', 'Event', 'Event Date', 'Host Mine', 'Member', 'Member Spouse', 'Proto/ SFR  Manager', 'Proto/ SFR Manager Spouse', 'Liaison', 'Liaison Spouse', 'GM', 'GM spouse', 'MNGMNT', 'MNGMNT Spouse', 'MRS Staff', 'MRS Spouse', '', '', 'Total Attendees', 'P', 'Proto 5 Yr', 'Proto 10 Yr', 'Proto 15 Yr', 'Proto 20 Yr', 'Proto 25 Yr', 'Proto Total Awards', 'S', 'SFR 5 Yr', 'SFR 10 Yr', 'SFR 15 Yr', 'SFR 20 Yr', 'SFR 25 Yr', 'SFR Total Awards', 'Total Awards', 'AWARD TYPE', 'TABLE NUMBER ALLOCATED', 'RSVP Attendance Confirmed Yes/No', 'RSVP Attendance Qty Confirmed', 'Qty Not Confirmed', 'Cost Description', 'Cost Sub-Category', 'Cost Main Category', 'QTY', 'Rate/Unit', 'UOM', 'Cost (Rand)', 'Potential Duplicates',
-    'Cellular Phone Number', 'Alternative Contact Number', 'Email Address', 'Attending Yes/No', 'Partner/Spouse Attending Yes/No', 'Seats Booked', 'Booking Status', 'Booking Reference', 'Booked By', 'Booked At', 'Expected Seats', 'Award per MRS Database', 'Table per Upload', 'Seat Numbers', 'Person ID', 'Booking Team ID', 'Record Key', 'Record Source'];
+    'Cellular Phone Number', 'Alternative Contact Number', 'Email Address', 'Attending Yes/No', 'Partner/Spouse Attending Yes/No', 'Seats Booked', 'Booking Status', 'Booking Reference', 'Booked By', 'Booked At', 'Expected Seats', 'Award per MRS Database', 'Table per Upload', 'Seat Numbers', 'Person ID', 'Booking Team ID', 'Record Key', 'Record Source', 'Dietary Requirements', 'Partner Dietary Requirements'];
   const QCOL = o => /^(rtm|sfr) (captain|vice|member)/i.test(o) ? 9 : /manager$/i.test(o) && /^(proto|sfr)/i.test(o) ? 11 : /^liai/i.test(o) ? 13 : o === 'GM' ? 15 : o === 'MRS Staff' ? 19 : 17;
   const awType = a => a ? a.replace(/^(Proto|SFR) (\d+) Yr$/, '$2 Years $1') : '';
   function toRow(S, g, p) {
@@ -313,12 +315,12 @@ var LSA = (function () {
     if (n) { r[c] = 1; if (n > 1) r[c + 1] = 1; } r[23] = n;
     const i = AW.indexOf(p.aw); if (i >= 0) r[i < 5 ? 25 + i : 32 + i - 5] = 1; r[30] = i >= 0 && i < 5 ? 1 : 0; r[37] = i >= 5 ? 1 : 0; r[38] = i >= 0 ? 1 : 0; r[39] = awType(p.aw);
     r[40] = tabs(p); r[41] = b ? p.att : ''; r[42] = b ? n : ''; r[43] = Math.max(0, (p.exp || 0) - n);
-    [p.cell, p.alt, p.email, p.att, p.partner, n, g.status === 'booked' ? 'Confirmed' : g.status === 'draft' ? 'Started, not confirmed' : 'Not booked', g.ref, g.by, g.at, p.exp || 0, p.aw0, p.pt || '', (p.seats || []).map(s => s[0] + ':' + s[1]).join(' '), p.id, g.id, p.k || '', p.src].forEach((v, j) => { r[52 + j] = v == null ? '' : v; });
+    [p.cell, p.alt, p.email, p.att, p.partner, n, g.status === 'booked' ? 'Confirmed' : g.status === 'draft' ? 'Started, not confirmed' : 'Not booked', g.ref, g.by, g.at, p.exp || 0, p.aw0, p.pt || '', (p.seats || []).map(s => s[0] + ':' + s[1]).join(' '), p.id, g.id, p.k || '', p.src, dietOk(p.diet), p.partner === 'Yes' ? dietOk(p.diet2) : ''].forEach((v, j) => { r[52 + j] = v == null ? '' : v; });
     return r;
   }
   function fromRow(r) {
     const s = i => String(r[i] == null ? '' : r[i]).trim(); let aw = ''; for (let i = 0; i < 10; i++) if (Number(r[i < 5 ? 25 + i : 32 + i - 5])) aw = AW[i];
-    return { gid: s(67), p: { id: s(66), k: s(68), name: s(3), sur: s(4), occ: s(5), cell: s(52), alt: s(53), email: s(54), att: s(55), partner: s(56), aw, aw0: s(63), exp: Number(r[62]) || 0, pt: s(64), src: s(69), seats: s(65) ? s(65).split(' ').map(x => x.split(':').map(Number)) : [] } };
+    return { gid: s(67), p: { id: s(66), k: s(68), name: s(3), sur: s(4), occ: s(5), cell: s(52), alt: s(53), email: s(54), att: s(55), partner: s(56), aw, aw0: s(63), exp: Number(r[62]) || 0, pt: s(64), src: s(69), diet: dietOk(s(70)), diet2: s(71) ? dietOk(s(71)) : '', seats: s(65) ? s(65).split(' ').map(x => x.split(':').map(Number)) : [] } };
   }
 
   /* ---------- requests ---------- */
@@ -422,9 +424,9 @@ var LSA = (function () {
   }
   function message(S, g, changed) {
     const e = evOf(S, g.ev), n = g.people.reduce((a, p) => a + (p.seats || []).length, 0);
-    const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
+    const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nMines Rescue Services South Africa' };
   }
-  return { fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;

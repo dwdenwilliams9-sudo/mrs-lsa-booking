@@ -116,3 +116,4 @@ main .vids{margin:34px 0 0}.login .vids:not(:has(.vid+.vid)) .vid{grid-template-
 .kpi{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
 tr.sec td{background:#2b1015;color:#ffe9a8;font-weight:700}
 tr.over td{background:#fdecec;font-weight:600}label.f small{font-weight:400;color:#5c5349}
+.dt[hidden]{display:none}.dt:not([hidden]){display:flex;flex-wrap:wrap;gap:12px;grid-column:1/-1}.dt .f{flex:1 1 200px;max-width:320px}

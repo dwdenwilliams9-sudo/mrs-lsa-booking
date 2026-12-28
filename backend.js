@@ -21,7 +21,7 @@ const Back = (() => {
     const m = set.find(r => r[0] === 'meta'); if (!m) throw err('The live database is not set up yet.', 'SETUP'); T.meta = JSON.parse(m[1]); const j = set.filter(r => String(r[0]).startsWith('lists')).map(r => String(r[1]).slice(1)).join(''); T.meta.lists = j ? JSON.parse(j) : { stations: [], regions: [], teams: [], occ: LSA.OCC };
     T.meta.admins = ad.filter(r => r[0]).map(r => { const v = pad(r, 5); return { name: v[0], email: v[1], code: '', active: !/^(no|false)$/i.test(v[3]), view: /view/i.test(v[4]) }; });
     gs.forEach(r => { if (!r[0]) return; const v = pad(r, 16).map(String), g = { id: v[0], code: '', type: v[2], n: Number(v[3]) || 1, team: v[4], st: v[5], rg: v[6], ev: v[7], limit: Number(v[8]) || 0, status: v[9] || 'open', ref: v[10], at: v[11], by: v[12], lead: v[13], o: Number(v[14]) || 0, shut: v[15] === 'Blocked', people: [] }; G[g.id] = g; T.groups.push(g); });
-    for (let n = 4, k = 500; ; n += k) { const rows = await tab("'Actual Data RSVP'!A" + n + ':BR' + (n + k - 1)); rows.forEach(r => { const x = LSA.fromRow(pad(r, LSA.COLS.length)); if (x.gid && G[x.gid] && x.p.id) G[x.gid].people.push(x.p); }); if (rows.length < k) break; }
+    for (let n = 4, k = 500; ; n += k) { const rows = await tab("'Actual Data RSVP'!A" + n + ':BT' + (n + k - 1)); rows.forEach(r => { const x = LSA.fromRow(pad(r, LSA.COLS.length)); if (x.gid && G[x.gid] && x.p.id) G[x.gid].people.push(x.p); }); if (rows.length < k) break; }
     bl.forEach(r => { if (r[0]) { const e = T.blocks[r[0]] = T.blocks[r[0]] || {}; (e[r[1]] = e[r[1]] || {})[r[2]] = String(r[3] || 'Reserved'); } });
     S = T; read = new Date().toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }); return { view: view(), out: null };
   }
