@@ -23,8 +23,10 @@ var LSA = (function () {
   const pkey = (team, n, s) => key(team) + '|' + key(n) + '|' + key(s);
   const fullName = p => (p.name + ' ' + p.sur).trim();
   const yn = v => /^y/i.test(v) ? 'Yes' : /^n/i.test(v) ? 'No' : '';
-  const cell = v => { let c = String(v == null ? '' : v).replace(/[\s()\-.]/g, ''); if (!c) return ''; if (/^0\d{9}$/.test(c)) c = '+27' + c.slice(1); else if (/^00\d{9,}$/.test(c)) c = '+' + c.slice(2); else if (/^27\d{9}$/.test(c)) c = '+' + c; else if (/^[6-8]\d{8}$/.test(c)) c = '+27' + c; return c.slice(0, 20); };
+  const cell = v => { let c = String(v == null ? '' : v).replace(/[\s()\-.]/g, ''); if (!c) return ''; c = c.replace(/^(\+|00)?270(\d{9})$/, '+27$2'); if (/^0\d{9}$/.test(c)) c = '+27' + c.slice(1); else if (/^00\d{9,}$/.test(c)) c = '+' + c.slice(2); else if (/^27\d{9}$/.test(c)) c = '+' + c; else if (/^[6-8]\d{8}$/.test(c)) c = '+27' + c; return c.slice(0, 20); };
   const cellOk = c => /^\+27[1-9]\d{8}$/.test(c) || (/^\+[1-9]\d{8,13}$/.test(c) && !/^\+27/.test(c));
+  const local = c => String(c || '').replace(/^\+27(\d{9})$/, '0$1');   // as most people write it: 0716067492
+  const phoneMsg = (c, w) => /^[1-9]\d{9}$/.test(c) ? 'A ' + w + ' number of 10 digits must start with a zero, for example 0716067492.' : 'Check the ' + w + ' number. Use 10 digits that start with a zero, for example 0716067492. The format +27716067492 is also accepted.';
   const mailOk = m => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m);
   const occFix = o => { const k = key(o); if (!k) return ''; if (k === 'liaison') return 'Liaision'; return OCC.find(x => key(x) === k) || clean(o, 40); };
   const need = p => p.att === 'Yes' ? (p.partner === 'Yes' ? 2 : 1) : 0;
@@ -183,9 +185,9 @@ var LSA = (function () {
       if (p.att !== 'Yes') return;
       if (!p.name) add('name', 'Fill in a name.'); if (!p.sur) add('sur', 'Fill in a surname.');
       if (!p.partner) add('partner', 'Say whether the partner or spouse of ' + w + ' is attending: Yes or No.');
-      if (!p.cell && !(admin && g.type === 'G')) add('cell', 'Fill in a cellular number, for example +27716067492.');
-      else if (p.cell && !cellOk(p.cell)) add('cell', 'Use this format for the cellular number: +27716067492.');
-      if (p.alt && !cellOk(p.alt)) add('alt', 'Use this format for the alternative number: +27716067492.');
+      if (!p.cell && !(admin && g.type === 'G')) add('cell', 'Fill in a cellular number, for example 0716067492.');
+      else if (p.cell && !cellOk(p.cell)) add('cell', phoneMsg(p.cell, 'cellular'));
+      if (p.alt && !cellOk(p.alt)) add('alt', phoneMsg(p.alt, 'other'));
       if (p.email && !mailOk(p.email)) add('email', 'Check the email address.');
       if (OCC.indexOf(p.occ) < 0) add('occ', 'Choose the occupation from the list.');
       const k = key(p.name) + '|' + key(p.sur); if (p.name && nm[k]) add('name', w + ' is on this booking twice.'); nm[k] = 1;
@@ -399,6 +401,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nMines Rescue Services South Africa' };
   }
-  return { byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
