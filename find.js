@@ -5,7 +5,7 @@
   const nice = d => new Date(d + 'T12:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' }), url = (window.LSA_CONFIG || {}).apiUrl;
   let dev = 'x' + Math.random().toString(36).slice(2); try { dev = localStorage.getItem('lsa-dev') || dev; localStorage.setItem('lsa-dev', dev); } catch (e) {}
   let list = [], tm, run = 0, last = '', pick = null, en = null; const memo = {};
-  const head = '<header class="fh"><img src="assets/mrs-gala.png" alt="Mines Rescue Services South Africa"><div><i>Long Service Awards 2027</i><h1>Find my table</h1></div></header>', foot = '<footer>Can’t find your name? Please ask the MRS staff at the entrance.<br><a href="./">LSA Bookings</a></footer>';
+  const head = '<header class="fh"><img src="assets/mrs-gala.png" alt="Mines Rescue Services South Africa"><div><i>Long Service Awards 2027</i><h1>Find my table</h1></div>' + LSAZoom.btn() + '</header>', foot = '<footer>Can’t find your name? Please ask the MRS staff at the entrance.<br><a href="./">LSA Bookings</a></footer>';
 
   function start() {
     pick = null; $('#fm').innerHTML = head + '<section class="fc"><label for="nm">Type your name <b class="rq" aria-hidden="true">*</b></label><input id="nm" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="hn"><p class="hint" id="hn">Name or surname, at least 3 letters. Then choose your name from the list. Partners: type the name of the team member you came with.</p><div id="res" role="status" aria-live="polite"></div></section>' + foot;
