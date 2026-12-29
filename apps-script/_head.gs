@@ -45,7 +45,7 @@ function doPost(e) {
   try { req = JSON.parse(e.postData.contents); } catch (x) { return out({ ok: false, error: 'Unknown request.' }); }
   if (req.fn === 'find') return findTable(req, cache);
   const dev = 'f' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), bad = Number(cache.get(dev)) || 0, all = Number(cache.get('fails')) || 0;
-  if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za.' });
+  if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za or phone +27 82 555 5911.' });
   if (all > 60) Utilities.sleep(3000);   // slows down anyone trying many codes
   const reads = { login: 1, refresh: 1, audit: 1, note: 1 }, write = !reads[req.fn]; let lock = null;
   try {

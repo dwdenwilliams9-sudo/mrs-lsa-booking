@@ -45,7 +45,7 @@ function doPost(e) {
   try { req = JSON.parse(e.postData.contents); } catch (x) { return out({ ok: false, error: 'Unknown request.' }); }
   if (req.fn === 'find') return findTable(req, cache);
   const dev = 'f' + String(req.dev || 'none').replace(/[^\w-]/g, '').slice(0, 50), bad = Number(cache.get(dev)) || 0, all = Number(cache.get('fails')) || 0;
-  if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za.' });
+  if (bad >= 8) return out({ ok: false, code: 'LOCK', error: 'Too many wrong access codes from this device. Please wait 15 minutes, or contact admin@minesrescue.co.za or phone +27 82 555 5911.' });
   if (all > 60) Utilities.sleep(3000);   // slows down anyone trying many codes
   const reads = { login: 1, refresh: 1, audit: 1, note: 1 }, write = !reads[req.fn]; let lock = null;
   try {
@@ -128,7 +128,7 @@ var LSA = (function () {
   /* the one official wording about changes, used on every screen, in the email and on the confirmation */
   const LIMITS = 'Limits apply to your bookings. They can only be amended by your MRS Rescue Station Manager, so please contact him or her.';
   const RULE = m => 'Only ' + m + ' can then evaluate and effect changes, upon special request and in good time. Bookings cannot be cancelled within 30 days of the event date.';
-  const MAIL = 'admin@minesrescue.co.za';
+  const MAIL = 'admin@minesrescue.co.za', TEL = '+27 82 555 5911';
   const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no I, O, 0 or 1, so a code cannot be misread
   const EVENTS = [
     { id: 'E1', name: 'Event 1 Friday', date: '2027-10-15', host: 'Tumela Valterra Platinum', open: true },
@@ -607,8 +607,8 @@ var LSA = (function () {
   function message(S, g, changed) {
     const e = evOf(S, g.ev), n = g.people.reduce((a, p) => a + (p.seats || []).length, 0);
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
-    return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nMines Rescue Services South Africa' };
+    return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nQuestions? Email ' + S.meta.contact + ' or phone ' + TEL + '.\n\nMines Rescue Services South Africa' };
   }
-  return { EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { TEL, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
