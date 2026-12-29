@@ -2,25 +2,37 @@
 (() => {
   'use strict';
   const $ = s => document.querySelector(s), h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]), L = LSA, V = L.VENUE;
-  const nice = d => new Date(d + 'T12:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' }), url = (window.LSA_CONFIG || {}).apiUrl;
+  const url = (window.LSA_CONFIG || {}).apiUrl;
   let dev = 'x' + Math.random().toString(36).slice(2); try { dev = localStorage.getItem('lsa-dev') || dev; localStorage.setItem('lsa-dev', dev); } catch (e) {}
+  const P0 = new URLSearchParams(location.search).get('e') || ''; let ev = P0, E0 = null, evs = [], today = '';   // every event has its own link and QR code
   let list = [], tm, run = 0, last = '', pick = null, en = null; const memo = {};
   const head = '<header class="fh"><img src="assets/mrs-gala.png" alt="Mines Rescue Services South Africa"><div><i>Long Service Awards 2027</i><h1>Find my table</h1></div>' + LSAZoom.btn() + '</header>', foot = '<footer>Can’t find your name? Please ask the MRS staff at the entrance, or phone <a href="tel:' + L.TEL.replace(/ /g, '') + '">' + L.TEL + '</a>.<br><a href="./">LSA Bookings</a></footer>';
 
+  const day = d => L.longDay(d), evTag = e => '<section class="evh" aria-label="Your event"><small>This page is only for</small><b>' + h(e.name) + '</b><strong>' + h(day(e.date)) + '</strong><span>Host mine: ' + h(e.host) + '</span></section>' + (today && e.date !== today && !after(e.date) ? '<p class="evn">Today is ' + h(day(today)) + '. The tables on this page are for ' + h(day(e.date)) + '.</p>' : '');
+  const after = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) === today; };   // the hours after midnight
+  /* without the link of an event: choose the event first, so that nobody sees the table of another evening by mistake */
+  function choose() {
+    pick = null; ev = ''; $('#fm').innerHTML = head + '<section class="fc"><h2>Which event do you attend?</h2><p class="hint">Choose your event by its date. It is on your booking confirmation.</p><ul class="fl fe">' + evs.map(e => '<li><button data-ev="' + h(e.id) + '"' + (e.date === today ? ' class="now"' : '') + '><b>' + h(day(e.date)) + (e.date === today ? ' (today)' : '') + '</b><span>' + h(e.name) + ', host mine: ' + h(e.host) + '</span></button></li>').join('') + '</ul></section>' + foot; scrollTo(0, 0);
+  }
+  async function boot() {
+    $('#fm').innerHTML = head + '<section class="fc"><p class="hint">One moment…</p></section>' + foot;
+    try { const d = await ask(''); if (d.pick) return choose(); E0 = d.ev; if (d.over) { $('#fm').innerHTML = head + '<section class="fc"><p class="note"><b>The event of ' + h(day(E0.date)) + ' (' + h(E0.name) + ') is over.</b> Thank you for being there.</p>' + (evs.length ? '<button class="btn" data-c="1">Find my table at another event</button>' : '') + '</section>' + foot; return; } start(); }
+    catch (e) { $('#fm').innerHTML = head + '<section class="fc"><p class="note bad">' + h(e.message) + '</p><button class="btn" data-r="1">Try again</button></section>' + foot; }
+  }
   function start() {
-    pick = null; $('#fm').innerHTML = head + '<section class="fc"><label for="nm">Type your name <b class="rq" aria-hidden="true">*</b></label><input id="nm" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="hn"><p class="hint" id="hn">Name or surname, at least 3 letters. Then choose your name from the list. Partners: type the name of the team member you came with.</p><div id="res" role="status" aria-live="polite"></div></section>' + foot;
+    pick = null; $('#fm').innerHTML = head + evTag(E0) + '<section class="fc"><label for="nm">Type your name <b class="rq" aria-hidden="true">*</b></label><input id="nm" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="hn"><p class="hint" id="hn">Name or surname, at least 3 letters. Then choose your name from the list. Partners: type the name of the team member you came with.</p><div id="res" role="status" aria-live="polite"></div></section>' + (P0 ? '' : '<button class="btn" data-c="1">Choose another event</button>') + foot;
     const i = $('#nm'); i.value = last; i.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(look, 450); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(tm); look(); i.blur(); } }); i.focus(); if (last) look();
   }
   async function ask(q) {
-    const k = q.toLowerCase(); if (memo[k] && Date.now() - memo[k].at < 60000) return memo[k].d; if (!url) throw new Error('Please open the live app to find a table.');
-    let r; try { r = await (await fetch(url, { method: 'POST', body: JSON.stringify({ fn: 'find', q, dev }) })).json(); } catch (e) { throw new Error('You must be online to find your table. Check your internet connection and try again.'); }
-    if (!r.ok) throw new Error(r.error); memo[k] = { at: Date.now(), d: r.data }; return r.data;
+    const k = ev + '|' + q.toLowerCase(); if (memo[k] && Date.now() - memo[k].at < 60000) return memo[k].d; if (!url) throw new Error('Please open the live app to find a table.');
+    let r; try { r = await (await fetch(url, { method: 'POST', body: JSON.stringify({ fn: 'find', q, ev, dev }) })).json(); } catch (e) { throw new Error('You must be online to find your table. Check your internet connection and try again.'); }
+    if (!r.ok) throw new Error(r.error); memo[k] = { at: Date.now(), d: r.data }; evs = r.data.evs || evs; today = r.data.today || today; return r.data;
   }
   async function look() {
     const i = $('#nm'); if (!i) return; const q = last = i.value.trim(), n = ++run, box = m => { const b = $('#res'); if (b) b.innerHTML = m; }; if (q.replace(/[^\p{L}\p{N}]/gu, '').length < 3) return box('');
     box('<p class="hint">Searching…</p>'); try {
-      const d = await ask(q); if (n !== run) return; list = d.list;
-      box(d.closed ? '<p class="note">Find my table is not open yet. Your table number is on your booking confirmation.</p>' : !list.length ? '<p class="note"><b>No confirmed booking found for this name.</b> Check the spelling, or try only your surname.</p>' : '<ul class="fl">' + list.map((p, j) => '<li><button data-i="' + j + '"><b>' + h(p.n) + (p.p ? ' + partner' : '') + '</b><span>' + h(p.t) + ', ' + h(p.e) + '</span></button></li>').join('') + '</ul>' + (d.more ? '<p class="hint" style="margin-top:8px">There are more names. Type more letters.</p>' : ''));
+      const d = await ask(q); if (n !== run) return; list = d.list; const oth = d.other || [], os = oth.length ? '<div class="note evo"><b>Booked for another event</b><br>' + oth.map(o => h(o.n) + ' (' + h(o.t) + '): <b>' + h(day(o.d)) + '</b>, ' + h(o.e)).join('<br>') + '.<br>Please use the QR code of that event. It is on the confirmation.</div>' : '';
+      box((d.closed ? '<p class="note">Find my table is not open yet. Your table number is on your booking confirmation.</p>' : !list.length ? '<p class="note"><b>No confirmed booking for this name on ' + h(day(E0.date)) + ' (' + h(E0.name) + ').</b>' + (oth.length ? '' : ' Check the spelling, or try only your surname.') + '</p>' : '<ul class="fl">' + list.map((p, j) => '<li><button data-i="' + j + '"><b>' + h(p.n) + (p.p ? ' + partner' : '') + '</b><span>' + h(p.t) + '. ' + h(day(p.d)) + '</span></button></li>').join('') + '</ul>' + (d.more ? '<p class="hint" style="margin-top:8px">There are more names. Type more letters.</p>' : '')) + os);
     } catch (e) { if (n === run) box('<p class="note bad">' + h(e.message) + '</p>'); }
   }
 
@@ -41,11 +53,11 @@
   }
   function show() {
     const p = pick, a = [L.route(p.b, 0), L.route(p.b, 1)]; if (en === null) en = a[1].cost < a[0].cost ? 1 : 0; const r = a[en], y = scrollY;
-    $('#fm').innerHTML = head + '<section class="ticket" tabindex="-1" id="tk"><span class="who">' + h(p.n) + (p.p ? ' and partner' : '') + '</span><span class="tl">TABLE</span><span class="tn">' + p.b + '</span><span class="wh">' + r.where + '</span><small>' + h(p.t) + ' · ' + h(p.e) + ', ' + nice(p.d) + '</small></section>' +
+    $('#fm').innerHTML = head + '<section class="ticket" tabindex="-1" id="tk"><span class="ted"><b>' + h(day(p.d)) + '</b>' + h(p.e) + '</span><span class="who">' + h(p.n) + (p.p ? ' and partner' : '') + '</span><span class="tl">TABLE</span><span class="tn">' + p.b + '</span><span class="wh">' + r.where + '</span><small>' + h(p.t) + '. This table is for ' + h(day(p.d)) + ' only.</small></section>' +
       '<section class="fc"><h2>How to get there</h2><p class="hint">Where do you come in?</p><div class="ent">' + [['Next to the stage', 0], ['At the back of the hall', 1]].map(b => '<button data-e="' + b[1] + '" aria-pressed="' + (en === b[1]) + '">' + b[0] + '</button>').join('') + '</div><div class="fmap">' + plan(p.b, r) + '</div><ol class="fst">' + r.steps.map(s => '<li>' + h(s) + '</li>').join('') + '</ol><h2>Close to your table</h2><div class="fmap">' + plan(p.b, r, true) + '</div></section><button class="btn" data-b="1">Find another name</button>' + foot;
     scrollTo(0, y);
   }
-  document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.i) { pick = list[b.dataset.i]; en = null; show(); scrollTo(0, 0); $('#tk').focus({ preventScroll: true }); } else if (b.dataset.e) { en = Number(b.dataset.e); show(); } else if (b.dataset.b) { last = ''; start(); scrollTo(0, 0); } });
+  document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ev) { ev = b.dataset.ev; last = ''; boot(); scrollTo(0, 0); } else if (b.dataset.c) { last = ''; ev = ''; choose(); } else if (b.dataset.r) boot(); else if (b.dataset.i) { pick = list[b.dataset.i]; en = null; show(); scrollTo(0, 0); $('#tk').focus({ preventScroll: true }); } else if (b.dataset.e) { en = Number(b.dataset.e); show(); } else if (b.dataset.b) { last = ''; start(); scrollTo(0, 0); } });
   const net = () => { $('#off').textContent = navigator.onLine ? '' : 'You are offline. You must be online to find your table.'; }; addEventListener('online', net); addEventListener('offline', net); net();
-  start(); GALA.play($('#gala'), (w, hh) => ({ cx: .5, hy: .62, f: w > 820 ? .62 : .7, es: 1.6 }));
+  boot(); GALA.play($('#gala'), (w, hh) => ({ cx: .5, hy: .62, f: w > 820 ? .62 : .7, es: 1.6 }));
 })();

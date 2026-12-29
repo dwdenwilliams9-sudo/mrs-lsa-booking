@@ -10,3 +10,5 @@ body.fp{background:#12070a;color:#fff;min-height:100vh}.fp #gala{position:fixed;
 .go{animation:march 1s linear infinite}@keyframes march{to{stroke-dashoffset:-3.2}}.pulse{animation:pl 1.5s ease-out infinite;transform-box:fill-box;transform-origin:center}@keyframes pl{0%{transform:scale(.55);opacity:.95}100%{transform:scale(1.5);opacity:0}}
 .fp footer{background:none;border:0;padding:0;text-align:center;color:#eadfd3;font-size:14.5px}.fp footer a{color:#f3d583}
 .fbk{justify-self:start}
+.evh{background:#ffdd00;color:#12070a;border-radius:8px;padding:14px 18px;text-align:center;display:grid;gap:1px}.evh small{font-size:14px}.evh b{font-size:20px}.evh strong{font-size:clamp(23px,6.6vw,32px);line-height:1.15}.evh span{font-size:14.5px}
+.evn{margin:0;background:#8f0a20;border:1.5px solid #ffdd00;border-radius:8px;padding:11px 14px;font-size:16px;text-align:center}.evo{margin-top:10px}.fl .now{background:#fff2a8;border-color:var(--red)}.ted{display:block;background:#ffdd00;color:#12070a;border-radius:6px;padding:8px 10px;font-size:16px;margin-bottom:8px}.ted b{display:block;font-size:clamp(20px,5.8vw,27px);line-height:1.15}
