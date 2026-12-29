@@ -79,7 +79,7 @@
   const lim = () => D.admin ? L.limitOf(V.state, D.g) : V.limit, evt = () => D ? (D.admin ? L.evOf(V.state, D.g.ev) : V.event) : V.event;
   const pseudo = () => D.admin ? V.state : { meta: { lim: { R: V.limit, S: V.limit }, contact: V.contact } };
   const awOpts = (p, ty) => opt('', 'No award this year', p.aw) + L.AW.filter(a => ty === 'G' || a === p.aw || a.startsWith(ty === 'S' ? 'SFR' : 'Proto')).map(a => opt(a, a, p.aw)).join('');
-  const fixed = (g, e) => '<div class="fixed">' + [['Team / Mine', g.team], ['Station', g.st], ['Region', g.rg], ['Event', e.name], ['Event date', nice(e.date)], ['Host mine', e.host]].map(x => '<div><span>' + x[0] + '</span>' + h(x[1] || 'Not given') + '</div>').join('') + '</div>';
+  const fixed = (g, e) => '<div class="fixed">' + [['Team / Mine', g.team], ['Station', g.st], ['Region', g.rg], ['Event', e.name], ['Event date', nice(e.date)], ['Host mine', e.host], ['Booking deadline', nice(e.closes || L.closeOf(e))]].map(x => '<div><span>' + x[0] + '</span>' + h(x[1] || 'Not given') + '</div>').join('') + '</div>';
   const hasE = (i, f) => D.errs.find(e => e.i === i && e.f === f), eTxt = (i, f) => { const e = hasE(i, f); return e ? '<span class="err">' + h(e.m) + '</span>' : ''; };
   /* the red star behind every field that must be filled in */
   const RQ = '<b class="rq" aria-hidden="true"> *</b>', rqNote = '<p class="rqn"><b class="rq">*</b> Required: please fill in.</p>', must = f => f === 'name' || f === 'sur' || f === 'cell' && !(D.admin && D.g.type === 'G');
