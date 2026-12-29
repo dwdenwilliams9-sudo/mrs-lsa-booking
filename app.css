@@ -142,3 +142,4 @@ tr.over td{background:#fdecec;font-weight:600}label.f small{font-weight:400;colo
 .bar .acr{display:flex;flex-direction:column;align-items:flex-end;gap:5px}.bar .acts{justify-content:flex-end;align-items:center}.bar .who{font-size:14px;font-weight:600;color:var(--gold);text-align:right}.tel{white-space:nowrap}@media(max-width:600px){.bar .acr{align-items:stretch}.bar .acts{justify-content:flex-start}}
 .bar .acr{margin-left:auto}@media(max-width:600px){.bar .acts [data-a=logout]{margin-left:auto}}@media(min-width:601px) and (max-width:1240px){.bar .acts{gap:6px}.bar .acts .btn{padding-left:9px;padding-right:9px;font-size:14px}.bar .nm{flex-basis:190px}.zpill button{min-width:32px}.zpill .zz-p{min-width:44px}}
 .scroll:not(.free) tr.tot:last-child td{position:sticky;bottom:0;border-top:2px solid var(--gold)}
+.rsv{font-size:12px;opacity:.8;margin:0}
