@@ -39,6 +39,20 @@ var LSA = (function () {
   const isLate = (e, today) => !!e.date && today > addDays(e.date, -30);
   /* a team's own limit (g.limit) counts attendees: members and partners together. The general limits in Settings count members, each with a partner. */
   const limitOf = (S, g) => g.limit || (g.type === 'G' ? 0 : S.groups ? fits(S)[g.ev][g.type] : S.meta.lim[g.type]);
+  /* ---------- management of a mine: booked by the captains of that mine ----------
+     In the workbook management is listed apart ("Kopanang Management", "Dishaba"). It belongs to every captain of the same mine at the
+     same event: the names agree when the team letter or number and words such as Proto, SFR and Management are left out. A person whom a
+     captain books moves to the team of that captain (p.from remembers the list), so nobody is booked twice and the team limit counts everyone.
+     MRS staff, board members and old boys stay with the administrators. */
+  const stem = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(accom|proto|rtm|sfr|management|mngmnt|managers?|old boys?|team|captain)\b/g, ' ').replace(/\b([a-f]|\d)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const isMg = p => !/^(MRS Staff|Old Boys|MRS Board Members)$/i.test(p.occ);
+  const mineMemo = new WeakMap(), mines = S => { let m = mineMemo.get(S); if (!m || m.n !== S.groups.length) { m = { n: S.groups.length, c: {}, g: {} }; S.groups.forEach(g => { const k = stem(g.team); if (k) { const o = g.type === 'G' ? m.g : m.c; (o[k] = o[k] || []).push(g); } }); mineMemo.set(S, m); } return m; };
+  const capsOf = (S, g) => S.groups && g.type === 'G' ? (mines(S).c[stem(g.team)] || []).filter(x => x.ev === g.ev) : [];   // the captains of this management
+  const mgOf = (S, g) => S.groups && g.type !== 'G' ? (mines(S).g[stem(g.team)] || []).filter(x => x.ev === g.ev) : [];   // the management of this captain
+  const byCaps = (S, g, p) => isMg(p) && capsOf(S, g).length > 0;
+  const mgFree = (S, g) => { const o = []; mgOf(S, g).forEach(x => x.people.forEach(p => { if (isMg(p) && !(p.seats || []).length) o.push({ g: x, p }); })); return o; };
+  const mgTaken = (S, g) => { const o = []; if (g.type === 'G') return o; (mines(S).c[stem(g.team)] || []).forEach(x => { if (x.ev === g.ev && x.id !== g.id) x.people.forEach(p => { if (p.from) o.push({ id: p.id, w: fullName(p), occ: p.occ, by: groupName(x), t: tabs(p) }); }); }); mgOf(S, g).forEach(x => x.people.forEach(p => { if (isMg(p) && (p.seats || []).length) o.push({ id: p.id, w: fullName(p), occ: p.occ, by: 'an MRS administrator', t: tabs(p) }); })); return o; };
+  const guestExp = (S, g) => g.people.reduce((a, p) => a + (byCaps(S, g, p) ? 0 : p.exp || 0), 0);   // seats expected for the people that administrators book
   /* ---------- the team limits may never add up to more than the venue ----------
      For each event: seats available (1000 less the seats MRS reserved) against what everybody together may book. If the limits in
      Settings are too high for an event, the app uses lower ones there: always one member off the larger of the two, until it fits.
@@ -46,7 +60,7 @@ var LSA = (function () {
   function fitOf(S, ev, set) {
     set = set || S.meta.lim; const o = { cap: TABLES * SEATS, res: 0, guests: 0, nR: 0, nS: 0, set: { R: set.R, S: set.S } }, b = S.blocks[ev] || {}, tm = []; let fix = 0;
     Object.keys(b).forEach(t => Object.keys(b[t]).forEach(s => { if (String(b[t][s]).indexOf(UNB) !== 0) o.res++; })); o.cap -= o.res;
-    S.groups.forEach(g => { if (g.ev !== ev) return; const n = seatsOf(g); if (g.type === 'G') { const x = Math.max(n, g.people.reduce((a, p) => a + (p.exp || 0), 0)); o.guests += x; fix += x; return; } o['n' + g.type]++; if (g.shut) fix += n; else if (g.limit) fix += Math.max(n, g.limit); else tm.push([g.type, n]); });
+    S.groups.forEach(g => { if (g.ev !== ev) return; const n = seatsOf(g); if (g.type === 'G') { const x = Math.max(n, guestExp(S, g)); o.guests += x; fix += x; return; } o['n' + g.type]++; if (g.shut) fix += n; else if (g.limit) fix += Math.max(n, g.limit); else tm.push([g.type, n]); });
     const sum = l => tm.reduce((a, x) => a + Math.max(x[1], l[x[0]] * 2), fix), use = { R: set.R, S: set.S }; o.want = o.sum = sum(use);
     while (o.sum > o.cap && (use.R > 1 || use.S > 1)) { if (use.R >= use.S) use.R--; else use.S--; o.sum = sum(use); }
     o.R = use.R; o.S = use.S; o.room = o.cap - o.sum; o.ok = o.room >= 0; o.cut = o.want > o.cap; return o;
@@ -55,7 +69,7 @@ var LSA = (function () {
   /* seats booked by a team; seats it may book (every member plus a partner; guests: as on the RSVP sheet); and what is left of that */
   const seatsOf = g => g.status === 'booked' ? g.people.reduce((a, p) => a + (p.seats || []).length, 0) : 0;
   const seatLim = (S, g) => g.limit || limitOf(S, g) * 2;
-  const allowed = (S, g) => Math.max(seatsOf(g), seatLim(S, g) || g.people.reduce((a, p) => a + (p.exp || 0), 0));
+  const allowed = (S, g) => Math.max(seatsOf(g), seatLim(S, g) || guestExp(S, g));
   const restOf = (S, g) => allowed(S, g) - seatsOf(g);
   const byAdmin = g => g.people.length > 0 && g.people.every(p => p.src === 'administrator');
   const UNB = 'Unbooked seats, blocked';
@@ -181,6 +195,18 @@ var LSA = (function () {
   }
 
   /* ---------- people ---------- */
+  /** management that the captain said Yes to moves to the captain's team; a No is noted on the list of the mine */
+  function adopt(R, g, list) {
+    const S = R.S; list = Array.isArray(list) ? list : []; if (g.type === 'G') return list; const own = {}, av = {}; g.people.forEach(p => { own[p.id] = 1; }); mgFree(S, g).forEach(x => { av[x.p.id] = x; });
+    return list.filter(q => {
+      if (!q.mg || own[q.id]) return true; const x = av[q.id], a = yn(q.att);
+      if (!x) { if (a !== 'Yes') return false; const t = mgTaken(S, g).find(y => y.id === q.id); throw new Error((clean(q.name, 60) + ' ' + clean(q.sur, 60)).trim() + ' was ' + (t ? 'booked by ' + t.by : 'taken off the list') + ' in the meantime. Choose No for this person, and carry on.'); }
+      if (a === 'Yes') { x.g.people = x.g.people.filter(p => p !== x.p); if (x.g.lead === x.p.id) x.g.lead = (x.g.people[0] || {}).id || ''; x.p.from = x.g.id; x.p.seats = []; g.people.push(x.p); R.ch.g[x.g.id] = 1; return true; }
+      if (a === 'No' && x.p.att !== 'No') { x.p.att = 'No'; x.p.partner = ''; R.ch.g[x.g.id] = 1; log(R, 'Management marked as not attending', g, fullName(x.p)); } return false;
+    });
+  }
+  /** management without a seat goes back to the list of the mine, so that another captain can book */
+  function release(R, g, all) { g.people = g.people.filter(p => { if (!p.from || (p.seats || []).length || !all && p.att === 'Yes') return true; const h = R.S.groups.find(x => x.id === p.from); if (!h) return true; delete p.from; delete p.t; if (all) { p.att = ''; p.partner = ''; } h.people.push(p); if (!h.lead) h.lead = p.id; R.ch.g[h.id] = 1; return false; }); }
   function takePeople(g, list, S, admin) {   // only the fields a person may change; station, region, team and event never come from the screen
     const old = {}; g.people.forEach(p => { old[p.id] = p; }); const seen = {};
     const out = (Array.isArray(list) ? list : []).slice(0, 400).map(q => {
@@ -207,7 +233,7 @@ var LSA = (function () {
   function twins(S, g, people) {
     const date = evOf(S, g.ev).date, had = {}, out = [], want = {}; g.people.forEach(p => { if (g.status === 'booked' && (p.seats || []).length) had[p.id] = nkey(p); });
     people.forEach((p, i) => { const k = nkey(p); if (k && p.att !== 'No' && had[p.id] !== k) (want[k] = want[k] || []).push({ i, p }); });
-    S.groups.forEach(x => { if (x.id === g.id) return; const e = evOf(S, x.ev); x.people.forEach(q => { const w = want[nkey(q)]; if (!w) return; const b = x.status === 'booked' && (q.seats || []).length; if (!b && q.att === 'No') return; w.forEach(z => { const day = b && e.date === date, c = day && samePhone(z.p, q), t = day && key(x.team) === key(g.team); out.push({ id: z.p.id, i: z.i, w: fullName(z.p), kind: !b ? 'listed' : c || t ? 'same' : 'other', c: c ? 1 : 0, team: x.team, ev: e.name, t: b ? tabs(q) : '' }); }); }); });
+    S.groups.forEach(x => { if (x.id === g.id) return; const e = evOf(S, x.ev); x.people.forEach(q => { const w = want[nkey(q)]; if (!w) return; const b = x.status === 'booked' && (q.seats || []).length; if (!b && q.att === 'No') return; w.forEach(z => { if (z.p.id === q.id) return; const day = b && e.date === date, c = day && samePhone(z.p, q), t = day && key(x.team) === key(g.team); out.push({ id: z.p.id, i: z.i, w: fullName(z.p), kind: !b ? 'listed' : c || t ? 'same' : 'other', c: c ? 1 : 0, team: x.team, ev: e.name, t: b ? tabs(q) : '' }); }); }); });
     return out;
   }
   const twinMsg = x => x.w + ' is already booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + (x.c ? ', with the same cellular number. This is the same person, and a duplicated booking is not allowed, also not with another team or occupation. If it really is another person, fill in that person\'s own cellular number.' : '. Duplicated bookings of the same person are not allowed. If this is another person with the same name, add a second name or an initial.');
@@ -220,7 +246,7 @@ var LSA = (function () {
       if (p.att !== 'Yes') return;
       if (!p.name) add('name', 'Fill in a name.'); if (!p.sur) add('sur', 'Fill in a surname.');
       if (!p.partner) add('partner', 'Say whether the partner or spouse of ' + w + ' is attending: Yes or No.');
-      if (!p.cell && !(admin && g.type === 'G')) add('cell', 'Fill in a cellular number, for example 0716067492.');
+      if (!p.cell && !(admin && g.type === 'G') && !p.mg && !p.from) add('cell', 'Fill in a cellular number, for example 0716067492.');
       else if (p.cell && !cellOk(p.cell)) add('cell', phoneMsg(p.cell, 'cellular'));
       if (p.alt && !cellOk(p.alt)) add('alt', phoneMsg(p.alt, 'other'));
       if (p.email && !mailOk(p.email)) add('email', 'Check the email address.');
@@ -247,7 +273,8 @@ var LSA = (function () {
     awch: ['Award differs from the MRS database', 'The award was changed after the workbook was loaded. Check which one is right before the awards are ordered.', 1],
     team: ['Captains and teams not booked yet', 'No confirmed booking yet. Remind the captain before the booking closes.', 2],
     part: ['Teams with seats left to book', 'The booking is confirmed, but the team limit allows more seats.', 2],
-    guest: ['Management and guests not booked yet', 'Administrators make these bookings.', 2],
+    mgmt: ['Management not booked yet by their captains', 'The captains of the same mine see these people in their own booking. Remind the captains.', 2],
+    guest: ['MRS staff and guests not booked yet', 'Administrators make these bookings.', 2],
     over: ['More people than the limit', 'The team lists more people than its limit, so not everybody can be booked.', 3],
     info: ['Captain or contact details missing', 'Without these details the team cannot book or cannot be reached.', 3],
     cap: ['Team limits lowered for the venue', 'The limits allow more seats than the venue has, so the app uses lower limits here.', 3]
@@ -270,7 +297,9 @@ var LSA = (function () {
     const f = fits(S); S.groups.forEach(g => {
       const c = captain(g) || { name: '', sur: '', cell: '' }, e = evOf(S, g.ev), b = g.status === 'booked', al = allowed(S, g), rest = restOf(S, g), lim = limitOf(S, g), n = g.people.filter(p => p.att !== 'No').length;
       g.people.forEach(p => { if (p.src === 'file' && (p.aw || '') !== (p.aw0 || '')) add('awch', [g], fullName(p), 'Now: ' + (awType(p.aw) || 'no award') + '. MRS database: ' + (awType(p.aw0) || 'no award'), { p }); if (p.aw && !(b && (p.seats || []).length)) add(p.att === 'No' ? 'awno' : 'aw', [g], fullName(p), awType(p.aw), { p }); });
-      if (!b) add(g.type === 'G' ? 'guest' : 'team', [g], fullName(c) || 'No contact', g.shut ? 'Blocked: ' + rest + ' seats' : (g.status === 'draft' ? 'Started, not confirmed' : 'Not started') + ', ' + (g.type === 'G' ? g.people.length + ' people' : 'may book ' + al + ' seats') + (g.type === 'G' ? '' : '. Booking closes ' + closeOf(e)), { p: c }); else if (rest && g.type !== 'G') add('part', [g], fullName(c), seatsOf(g) + ' of ' + al + ' seats booked, ' + rest + (g.shut ? ' blocked' : ' left'), { p: c });
+      if (g.type === 'G') { const cv = g.people.filter(p => byCaps(S, g, p) && !(p.seats || []).length && p.att !== 'No'); if (cv.length) add('mgmt', [g], cv.length === 1 ? fullName(cv[0]) : cv.length + ' people', cv.slice(0, 12).map(p => fullName(p) + ' (' + p.occ + ')').join(', ') + (cv.length > 12 ? ' and ' + (cv.length - 12) + ' more' : '') + '. Captains: ' + capsOf(S, g).map(groupName).join(', '), { p: cv[0] }); }
+      const rst = g.type === 'G' ? g.people.filter(p => !byCaps(S, g, p)) : g.people;
+      if (!b && !rst.length) ; else if (!b) add(g.type === 'G' ? 'guest' : 'team', [g], fullName(c) || 'No contact', g.shut ? 'Blocked: ' + rest + ' seats' : (g.status === 'draft' ? 'Started, not confirmed' : 'Not started') + ', ' + (g.type === 'G' ? rst.length + ' people' : 'may book ' + al + ' seats') + (g.type === 'G' ? '' : '. Booking closes ' + closeOf(e)), { p: c }); else if (rest && g.type !== 'G') add('part', [g], fullName(c), seatsOf(g) + ' of ' + al + ' seats booked, ' + rest + (g.shut ? ' blocked' : ' left'), { p: c });
       if (lim && n > lim) add('over', [g], fullName(c), n + ' people on the list, limit ' + lim + (g.limit ? ' attendees, partners included' : ' members'), { p: c });
       const m = []; if (g.type !== 'G') { if (!g.people.some(p => /captain/i.test(p.occ))) m.push('no captain on the list'); if (!g.code && !hide) m.push('no access code'); if (!c.cell) m.push('no cellular number for the contact'); } if (m.length) add('info', [g], fullName(c) || 'No contact', m.join(', '), { p: c });
     });
@@ -326,11 +355,15 @@ var LSA = (function () {
     Object.keys(ev1).forEach(q => { const v = ev1[q]; if (q[0] === '?') P.notes.push({ k: 'name', team: q.slice(1), m: v + ' name(s) still outstanding, for example "await names".' }); else if (v.length > 1) P.notes.push({ k: 'dup', team: v.map(r => r.team).filter((t, i, a) => a.indexOf(t) === i).join(' and '), m: fullName(v[0]) + ' is on ' + v[0].evName + ' ' + v.length + ' times.' }); });
     const sq = squads(rows); P.notes = P.notes.concat(sq.notes);
     const have = {}, hc = {}, G = {}; S.groups.forEach(g => { G[gkey(S, g)] = g; g.people.forEach(p => { let k = p.k || pkey(g.team, p.name, p.sur); hc[k] = (hc[k] || 0) + 1; if (hc[k] > 1) k += '~' + hc[k]; have[k] = { g, p }; }); });
+    // management booked by a captain: a workbook from the app shows them with the team of that captain, the RSVP workbook with their own list
+    const al = {}; Object.keys(have).forEach(k => { const h = have[k]; if (h.p.from) al[pkey(h.g.team, h.p.name, h.p.sur) + '|' + key(evOf(S, h.g.ev).name)] = k; });
+    rows.forEach(r => { if (have[r.k]) return; const k = al[pkey(r.team, r.name, r.sur) + '|' + key(r.evName)]; if (k && !inF[k]) { r.k = k; inF[k] = r; } });
     sq.out.forEach(q => q.rows.forEach(r => {
       const h = have[r.k], gk = [key(q.team), key(q.evName), key(q.rg), q.type, q.n].join('|'); r.q = { type: q.type, n: q.n, team: q.team, evName: q.evName, gk };
       if (!h) { const g = G[gk]; const it = { k: r.k, r }; if (g && g.status === 'booked') P.prot.push({ k: r.k, r, w: fullName(r), team: q.team, ref: g.ref, isNew: true, d: ['New name in the sheet for a team that has already booked'] }); else P.add.push(it); return; }
+      const lg = h.p.from && S.groups.find(x => x.id === h.p.from) || h.g;   // management in the team of a captain: compare with its own list
       const d = []; if (key(evOf(S, h.g.ev).name) !== key(r.evName)) d.push('Event: ' + evOf(S, h.g.ev).name + ' to ' + r.evName);
-      if (key(h.g.rg) !== key(r.rg)) d.push('Region: ' + h.g.rg + ' to ' + r.rg); if (r.st && key(h.g.st) !== key(r.st)) d.push('Station: ' + h.g.st + ' to ' + r.st);
+      if (key(lg.rg) !== key(r.rg) && !(lg !== h.g && key(h.g.rg) === key(r.rg))) d.push('Region: ' + lg.rg + ' to ' + r.rg); if (r.st && key(lg.st) !== key(r.st) && !(lg !== h.g && key(h.g.st) === key(r.st))) d.push('Station: ' + lg.st + ' to ' + r.st);
       CMP.forEach(c => { if (r[c[0]] && (h.p[c[0]] || '') !== r[c[0]]) d.push(c[1] + ': ' + (h.p[c[0]] || 'blank') + ' to ' + r[c[0]]); });
       if (!r.aw && h.p.aw && h.p.aw0) d.push('Award: ' + h.p.aw + ' to none');
       if (!d.length) { P.same++; return; }
@@ -356,11 +389,11 @@ var LSA = (function () {
       if (!pick[x.k]) return; nF++;
       let g, p; S.groups.forEach(q => q.people.forEach(y => { if ((y.k || '') === x.k) { g = q; p = y; } })); if (!g) return; R.ch.g[g.id] = 1;
       const moved = key(evOf(S, g.ev).name) !== key(x.r.evName); CMP.forEach(c => { if (x.r[c[0]]) p[c[0]] = x.r[c[0]]; }); p.aw = p.aw0 = x.r.aw || '';
-      if (moved) { const had = (p.seats || []).length; g.people = g.people.filter(y => y !== p); if (g.lead === p.id) g.lead = ''; const n = grp(x.r); p.seats = []; p.t = 0; p.att = ''; p.partner = ''; n.people.push(p); if (!n.lead && /captain/i.test(p.occ)) n.lead = p.id; if (had) lost.push(x.w); }
-      else { if (key(g.rg) !== key(x.r.rg)) g.rg = x.r.rg; if (x.r.st) g.st = x.r.st; }
+      if (moved) { const had = (p.seats || []).length; g.people = g.people.filter(y => y !== p); if (g.lead === p.id) g.lead = ''; const n = grp(x.r); delete p.from; p.seats = []; p.t = 0; p.att = ''; p.partner = ''; n.people.push(p); if (!n.lead && /captain/i.test(p.occ)) n.lead = p.id; if (had) lost.push(x.w); }
+      else { const l = p.from && S.groups.find(q => q.id === p.from) || g; if (key(l.rg) !== key(x.r.rg)) l.rg = x.r.rg; if (x.r.st) l.st = x.r.st; R.ch.g[l.id] = 1; }
       log(R, 'Upload: details overwritten', g, x.w + ' (' + x.d.join('; ') + ')');
     });
-    S.groups = S.groups.filter(g => { if (g.people.length) return true; R.ch.gone.push(g.id); return false; });
+    const home = {}; S.groups.forEach(g => g.people.forEach(p => { if (p.from) home[p.from] = 1; })); S.groups = S.groups.filter(g => { if (g.people.length || home[g.id]) return true; R.ch.gone.push(g.id); return false; });
     let nC = 0; S.groups.forEach(g => { const c = g.people.find(p => p.id === g.lead); if (g.type !== 'G' && c && !g.code) { g.code = newCode(S, g.type, R.env, used); nC++; R.ch.g[g.id] = 1; } });
     if (a.lists) { const L = a.lists; S.meta.lists = { stations: (L.stations || []).map(x => clean(x, 40)), regions: (L.regions || []).map(x => ({ r: clean(x.r, 40), e: clean(x.e, 40), d: clean(x.d, 10), h: clean(x.h, 60) })), teams: (L.teams || []).map(x => ({ t: clean(x.t, 60), r: clean(x.r, 40) })), raw: Array.isArray(L.raw) ? L.raw.slice(0, 400).map(r => (r || []).slice(0, 15).map(v => typeof v === 'number' ? v : clean(v, 80))) : undefined, occ: OCC.slice() }; }
     const left = P.diff.concat(P.prot).length - (nF - P.evs.filter(e => pick[e.k] && !e.lock).length);
@@ -379,21 +412,22 @@ var LSA = (function () {
     if (n) { r[c] = 1; if (n > 1) r[c + 1] = 1; } r[23] = n;
     const i = AW.indexOf(p.aw); if (i >= 0) r[i < 5 ? 25 + i : 32 + i - 5] = 1; r[30] = i >= 0 && i < 5 ? 1 : 0; r[37] = i >= 5 ? 1 : 0; r[38] = i >= 0 ? 1 : 0; r[39] = awType(p.aw);
     r[40] = tabs(p); r[41] = b ? p.att : ''; r[42] = b ? n : ''; r[43] = Math.max(0, (p.exp || 0) - n);
-    [p.cell, p.alt, p.email, p.att, p.partner, n, g.status === 'booked' ? 'Confirmed' : g.status === 'draft' ? 'Started, not confirmed' : 'Not booked', g.ref, g.by, g.at, p.exp || 0, p.aw0, p.pt || '', (p.seats || []).map(s => s[0] + ':' + s[1]).join(' '), p.id, g.id, p.k || '', p.src, dietOk(p.diet), p.partner === 'Yes' ? dietOk(p.diet2) : ''].forEach((v, j) => { r[52 + j] = v == null ? '' : v; });
+    [p.cell, p.alt, p.email, p.att, p.partner, n, g.status === 'booked' ? 'Confirmed' : g.status === 'draft' ? 'Started, not confirmed' : 'Not booked', g.ref, g.by, g.at, p.exp || 0, p.aw0, p.pt || '', (p.seats || []).map(s => s[0] + ':' + s[1]).join(' '), p.id, g.id, p.k || '', p.src + (p.from ? '|' + p.from : ''), dietOk(p.diet), p.partner === 'Yes' ? dietOk(p.diet2) : ''].forEach((v, j) => { r[52 + j] = v == null ? '' : v; });
     return r;
   }
   function fromRow(r) {
     const s = i => String(r[i] == null ? '' : r[i]).trim(); let aw = ''; for (let i = 0; i < 10; i++) if (Number(r[i < 5 ? 25 + i : 32 + i - 5])) aw = AW[i];
-    return { gid: s(67), p: { id: s(66), k: s(68), name: s(3), sur: s(4), occ: s(5), cell: s(52), alt: s(53), email: s(54), att: s(55), partner: s(56), aw, aw0: s(63), exp: Number(r[62]) || 0, pt: s(64), src: s(69), diet: dietOk(s(70)), diet2: s(71) ? dietOk(s(71)) : '', seats: s(65) ? s(65).split(' ').map(x => x.split(':').map(Number)) : [] } };
+    return { gid: s(67), p: { id: s(66), k: s(68), name: s(3), sur: s(4), occ: s(5), cell: s(52), alt: s(53), email: s(54), att: s(55), partner: s(56), aw, aw0: s(63), exp: Number(r[62]) || 0, pt: s(64), src: s(69).split('|')[0], from: s(69).split('|')[1] || undefined, diet: dietOk(s(70)), diet2: s(71) ? dietOk(s(71)) : '', seats: s(65) ? s(65).split(' ').map(x => x.split(':').map(Number)) : [] } };
   }
 
   /* ---------- requests ---------- */
-  function capView(R, g) { const e = evOf(R.S, g.ev); return { role: 'captain', type: g.type, group: strip(g), event: Object.assign({}, e, { closes: closeOf(e) }), closed: R.today > closeOf(e), limit: limitOf(R.S, g), more: canMore(R, g), lims: R.S.meta.lim, contact: R.S.meta.contact, map: mapView(R.S, g, R.ms) }; }
+  function capView(R, g) { const e = evOf(R.S, g.ev); return { role: 'captain', type: g.type, group: strip(g), event: Object.assign({}, e, { closes: closeOf(e) }), closed: R.today > closeOf(e), limit: limitOf(R.S, g), mg: mgFree(R.S, g).map(x => strip(x.p)), mgt: mgTaken(R.S, g), more: canMore(R, g), lims: R.S.meta.lim, contact: R.S.meta.contact, map: mapView(R.S, g, R.ms) }; }
   const canMore = (R, g) => { const e = evOf(R.S, g.ev); return g.status === 'booked' && !g.shut && !!e.open && R.today <= closeOf(e) && restOf(R.S, g) > 0; };
   const strip = g => { const o = JSON.parse(JSON.stringify(g)); delete o.code; return o; };
   /** what a viewing-only administrator receives: everything except the access codes, because a code gives the right to book */
   function noCodes(S) { const o = JSON.parse(JSON.stringify(S)); o.groups.forEach(g => { g.code = ''; }); o.meta.admins.forEach(a => { a.code = ''; }); return o; }
   function doBook(R, g, list, admin, why) {
+    list = adopt(R, g, list);
     const S = R.S, was = g.status === 'booked', more = was && !admin, had = seatsOf(g), people = more ? keepBooked(g, takePeople(g, list, S, admin)) : takePeople(g, list, S, admin), er = checkPeople(S, g, people, admin); if (er.length) throw new Error(er[0].m);
     if (more && people.reduce((a, p) => a + need(p), 0) <= had) throw new Error('Nobody new is marked as attending. Your confirmed booking stays as it is.');
     const seatless = people.find(p => need(p) && !p.t); if (seatless) throw new Error('Choose a table for ' + fullName(seatless) + '.');
@@ -401,7 +435,7 @@ var LSA = (function () {
     const bad = giveSeats(seatMap(S, g.ev, g.id), people);
     if (bad.length) { const b = bad[0]; const x = new Error('Table ' + b.t + ' now has only ' + b.free + ' open seat' + (b.free === 1 ? '' : 's') + ', and you need ' + b.want + '. Someone may have just booked there. Please choose again.'); x.code = 'SEATS'; throw x; }
     const flag = twins(S, g, people.filter(p => p.att === 'Yes')).filter(x => x.kind === 'other');
-    const d = diffPeople(g.people, people); people.forEach(p => { delete p.t; delete p.keep; }); g.people = people; g.status = 'booked'; freeHolds(R, g); R.ch.g[g.id] = 1; if (!g.lead || !people.some(p => p.id === g.lead)) g.lead = (people.find(p => /captain/i.test(p.occ)) || people[0]).id;
+    const d = diffPeople(g.people, people); people.forEach(p => { delete p.t; delete p.keep; }); g.people = people; release(R, g); g.status = 'booked'; freeHolds(R, g); R.ch.g[g.id] = 1; if (!g.lead || !people.some(p => p.id === g.lead)) g.lead = (people.find(p => /captain/i.test(p.occ)) || people[0]).id;
     if (!g.ref) { const u = {}; S.groups.forEach(x => { if (x.ref) u[x.ref] = 1; }); let c; do { c = 'LSA-' + g.type + Array.from({ length: 5 }, () => ABC[Math.floor(R.env.rnd() * ABC.length)]).join(''); } while (u[c]); g.ref = c; }
     g.at = R.now; g.by = R.who; const n = people.reduce((a, p) => a + p.seats.length, 0), tb = []; people.forEach(p => p.seats.forEach(s => { if (tb.indexOf(s[0]) < 0) tb.push(s[0]); })); tb.sort((a, b) => a - b);
     log(R, more ? 'More seats booked' : was ? 'Confirmed booking changed' : 'Booking confirmed', g, (more ? (n - had) + ' more seats, now ' : '') + n + ' seats, table ' + tb.join(', ') + (why ? '. Reason: ' + why : '') + (d.length ? '. ' + d.join('; ') : ''));
@@ -416,7 +450,7 @@ var LSA = (function () {
     hold: (R, a) => hold(R, gOf(R, a.id), a.t),
     book: (R, a) => { const g = gOf(R, a.id), e = evOf(R.S, g.ev), why = clean(a.why, 300); if (g.status === 'booked' && !why) throw new Error('Give a reason for changing a confirmed booking.'); doBook(R, g, a.people, true, (isLate(e, R.today) ? 'Within 30 days of the event. ' : '') + why); },
     draft: (R, a) => { const g = gOf(R, a.id); if (g.status === 'booked') throw new Error('This booking is confirmed. Confirm the change instead of saving it as unfinished.'); freeHolds(R, g); saveDraft(R, g, a.people, true); },
-    cancel: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300); if (!why) throw new Error('Give a reason for cancelling the booking.'); const n = g.people.reduce((x, p) => x + (p.seats || []).length, 0); g.people.forEach(p => { p.seats = []; }); log(R, 'Booking cancelled', g, n + ' seats released. Reason: ' + why); g.status = 'draft'; g.ref = ''; g.at = ''; g.by = ''; R.ch.g[g.id] = 1; },
+    cancel: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300); if (!why) throw new Error('Give a reason for cancelling the booking.'); const n = g.people.reduce((x, p) => x + (p.seats || []).length, 0); g.people.forEach(p => { p.seats = []; }); release(R, g, true); log(R, 'Booking cancelled', g, n + ' seats released. Reason: ' + why); g.status = 'draft'; g.ref = ''; g.at = ''; g.by = ''; R.ch.g[g.id] = 1; },
     block: (R, a) => {
       const ev = evOf(R.S, a.ev).id, m = seatMap(R.S, ev), w = heldBy(R.S, ev, '', R.ms), b = R.S.blocks[ev] = R.S.blocks[ev] || {}, why = clean(a.why, 80) || 'Reserved'; let n = 0, k = 0; const ts = {};
       (a.seats || []).forEach(x => { const t = Number(x[0]), s = Number(x[1]); if (!(t >= 1 && t <= TABLES && s >= 1 && s <= SEATS)) return; const o = m[t][s]; if (a.on) { if ((o && o.g) || w[t]) { k++; return; } (b[t] = b[t] || {})[s] = why; } else if (b[t]) { delete b[t][s]; if (!Object.keys(b[t]).length) delete b[t]; } n++; ts[t] = 1; });
@@ -424,7 +458,7 @@ var LSA = (function () {
     },
     code: (R, a) => { const g = gOf(R, a.id); if (g.type === 'G') throw new Error('Management and guest bookings are made by the administrators, so they have no access code.'); const had = !!g.code; g.code = newCode(R.S, g.type, R.env); if (!g.lead && g.people.length) g.lead = (g.people.find(p => /vice/i.test(p.occ)) || g.people[0]).id; R.ch.g[g.id] = 1; log(R, had ? 'Access code replaced' : 'Access code made', g, 'For ' + fullName(captain(g))); },
     /* the one event for which this team, and so its access code, may book */
-    event: (R, a) => { const g = gOf(R, a.id), e = R.S.meta.events.find(x => x.id === a.ev); if (!e) throw new Error('Choose the event.'); if (g.status === 'booked') throw new Error('This booking is confirmed. Cancel it first, then change the event.'); if (g.ev === e.id) return; const o = evOf(R.S, g.ev).name; freeHolds(R, g); g.people.forEach(p => { p.seats = []; }); g.ev = e.id; R.ch.g[g.id] = 1; log(R, 'Event of the team changed', g, o + ' to ' + e.name); },
+    event: (R, a) => { const g = gOf(R, a.id), e = R.S.meta.events.find(x => x.id === a.ev); if (!e) throw new Error('Choose the event.'); if (g.status === 'booked') throw new Error('This booking is confirmed. Cancel it first, then change the event.'); if (g.ev === e.id) return; const o = evOf(R.S, g.ev).name; freeHolds(R, g); g.people.forEach(p => { p.seats = []; }); release(R, g, true); g.ev = e.id; R.ch.g[g.id] = 1; log(R, 'Event of the team changed', g, o + ' to ' + e.name); },
     /* the seats a team may still book but has not booked: block them, or give them back */
     shut: (R, a) => { const g = gOf(R, a.id); if (g.type === 'G') throw new Error('Management and guests are booked by the administrators.'); if (!!g.shut === !!a.on) return; g.shut = !!a.on; if (g.shut) freeHolds(R, g); R.ch.g[g.id] = 1; log(R, g.shut ? 'Unbooked seats of the team blocked' : 'Unbooked seats of the team given back', g, restOf(R.S, g) + ' seats' + (clean(a.why, 80) ? '. Reason: ' + clean(a.why, 80) : '')); },
     /* the same for a whole event: the teams' unbooked seats and, if asked, every open seat at the venue */
@@ -437,7 +471,7 @@ var LSA = (function () {
     limit: (R, a) => { const g = gOf(R, a.id), n = Math.max(0, Math.min(400, Math.floor(Number(a.n)) || 0)); log(R, 'Seat limit changed', g, (seatLim(R.S, g) || 'none') + ' to ' + (n || R.S.meta.lim[g.type] * 2 || 'none') + ' attendees (members and partners)'); g.limit = n; R.ch.g[g.id] = 1; },
     lead: (R, a) => { const g = gOf(R, a.id), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); g.lead = p.id; R.ch.g[g.id] = 1; log(R, 'Team contact changed', g, fullName(p)); },
     /* only what an administrator added can be deleted; people and teams from the RSVP workbook stay, their booking can be cancelled */
-    delteam: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300); if (!byAdmin(g)) throw new Error('This team comes from the RSVP workbook, so it cannot be deleted. You can cancel its booking.'); if (!why) throw new Error('Give a reason for deleting.'); freeHolds(R, g); log(R, 'Team deleted', g, seatsOf(g) + ' seats released, people: ' + g.people.map(fullName).join(', ') + '. Reason: ' + why); R.S.groups = R.S.groups.filter(x => x !== g); R.ch.gone.push(g.id); },
+    delteam: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300); if (!byAdmin(g)) throw new Error('This team comes from the RSVP workbook, so it cannot be deleted. You can cancel its booking.'); if (!why) throw new Error('Give a reason for deleting.'); freeHolds(R, g); release(R, g, true); log(R, 'Team deleted', g, seatsOf(g) + ' seats released, people: ' + g.people.map(fullName).join(', ') + '. Reason: ' + why); R.S.groups = R.S.groups.filter(x => x !== g); R.ch.gone.push(g.id); },
     delperson: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); if (p.src === 'file') throw new Error('This person comes from the RSVP workbook, so he or she cannot be deleted. Change the booking and choose No instead.'); if (!why) throw new Error('Give a reason for deleting.'); if (g.people.length < 2) throw new Error('This is the only person. Delete the whole team instead.'); const n = (p.seats || []).length; if (n && n === seatsOf(g)) throw new Error('This is the only person with a seat. Cancel the booking first.'); g.people = g.people.filter(x => x !== p); if (g.lead === p.id) g.lead = g.people[0].id; R.ch.g[g.id] = 1; log(R, 'Person deleted', g, fullName(p) + (n ? ', ' + n + ' seats released' : '') + '. Reason: ' + why); },
     move: (R, a) => { const g = gOf(R, a.id), h = gOf(R, a.to), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); if (g.status === 'booked' || h.status === 'booked') throw new Error('One of these teams has a confirmed booking. Cancel or change the booking first.'); if (p.id === g.lead) throw new Error('The team contact cannot be moved.'); g.people = g.people.filter(x => x !== p); h.people.push(p); R.ch.g[g.id] = R.ch.g[h.id] = 1; log(R, 'Person moved to another team', h, fullName(p)); },
     team: (R, a) => {
@@ -458,7 +492,7 @@ var LSA = (function () {
     note: (R, a) => { const g = a.id ? gOf(R, a.id) : null; log(R, clean(a.act, 60), g, clean(a.det, 300)); }
   };
   const gOf = (R, id) => { const g = R.S.groups.find(x => x.id === id); if (!g) throw new Error('That team was not found. Refresh and try again.'); return g; };
-  function saveDraft(R, g, list, admin) { const p = takePeople(g, list, R.S, admin); const d = diffPeople(g.people, p); p.forEach(x => { delete x.t; x.seats = []; }); g.people = p; if (d.length || g.status === 'open') { g.status = 'draft'; R.ch.g[g.id] = 1; log(R, 'Details saved, not yet confirmed', g, d.join('; ')); } }
+  function saveDraft(R, g, list, admin) { list = adopt(R, g, list); const p = takePeople(g, list, R.S, admin); const d = diffPeople(g.people, p); p.forEach(x => { delete x.t; x.seats = []; }); g.people = p; release(R, g); if (d.length || g.status === 'open') { g.status = 'draft'; R.ch.g[g.id] = 1; log(R, 'Details saved, not yet confirmed', g, d.join('; ')); } }
   const C = {   // captains only, and only for their own team
     refresh: () => null,
     twins: (R, a, g) => twins(R.S, g, (a.people || []).slice(0, 200)),
@@ -497,6 +531,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nQuestions? Email ' + S.meta.contact + ' or phone ' + TEL + '.\n\nMines Rescue Services South Africa' };
   }
-  return { TEL, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { TEL, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, isMg, stem, capsOf, mgOf, mgFree, mgTaken, byCaps, guestExp, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
