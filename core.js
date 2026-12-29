@@ -278,6 +278,8 @@ var LSA = (function () {
     part: ['Teams with seats left to book', 'The booking is confirmed, but the team limit allows more seats.', 2],
     mgmt: ['Management not booked yet by their captains', 'The captains of the same mine see these people in their own booking. Remind the captains.', 2],
     guest: ['MRS staff and guests not booked yet', 'Administrators make these bookings.', 2],
+    res: ['Reserved seats without names', 'These seats are reserved, but nobody is booked on them. Every seat needs the name of an attendee. Release the seats on the Seating plan, and book the people on them on the Bookings tab.', 2],
+    hold: ['Booked seats without a real name', 'A seat is booked for somebody whose name is still outstanding, for example "await name". Open the team and fill in the name.', 2],
     over: ['More people than the limit', 'The team lists more people than its limit, so not everybody can be booked.', 3],
     info: ['Captain or contact details missing', 'Without these details the team cannot book or cannot be reached.', 3],
     cap: ['Team limits lowered for the venue', 'The limits allow more seats than the venue has, so the app uses lower limits here.', 3]
@@ -306,6 +308,8 @@ var LSA = (function () {
       if (lim && n > lim) add('over', [g], fullName(c), n + ' people on the list, limit ' + lim + (g.limit ? ' attendees, partners included' : ' members'), { p: c });
       const m = []; if (g.type !== 'G') { if (!g.people.some(p => /captain/i.test(p.occ))) m.push('no captain on the list'); if (!g.code && !hide) m.push('no access code'); if (!c.cell) m.push('no cellular number for the contact'); } if (m.length) add('info', [g], fullName(c) || 'No contact', m.join(', '), { p: c });
     });
+    S.groups.forEach(g => { if (g.status === 'booked') g.people.filter(p => (p.seats || []).length && (holder(p) || !p.name || !p.sur)).forEach(p => add('hold', [g], fullName(p) || 'No name', 'Table ' + tabs(p) + ', ' + p.seats.length + (p.seats.length > 1 ? ' seats' : ' seat'), { p })); });
+    S.meta.events.forEach(e => { const b = S.blocks[e.id] || {}, w = {}; Object.keys(b).forEach(t => Object.keys(b[t]).forEach(s => { const y = b[t][s] || 'Reserved'; if (y.indexOf(UNB) === 0) return; (w[y] = w[y] || {})[t] = (w[y][t] || 0) + 1; })); Object.keys(w).sort().forEach(y => { const T = Object.keys(w[y]).map(Number).sort((i, j) => i - j), n = T.reduce((a, t) => a + w[y][t], 0); out.push({ k: 'res', gs: [], evId: e.id, ev: e.name, who: y, det: n + (n > 1 ? ' seats' : ' seat') + ' without a name at table ' + T.map(t => t + (w[y][t] < SEATS ? ' (' + w[y][t] + ')' : '')).join(', ') }); }); });
     S.meta.events.forEach(e => { const x = f[e.id]; if (x && (x.cut || !x.ok)) out.push({ k: 'cap', gs: [], evId: e.id, ev: e.name, who: '', det: 'The settings allow ' + x.want + ' seats and ' + x.cap + ' are available. In use: Proto ' + x.R + ' and SFR ' + x.S + ' members per team' }); });
     return out;
   }
