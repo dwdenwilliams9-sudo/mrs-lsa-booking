@@ -1,4 +1,4 @@
-/* Zoom. 1) The size of the whole app: a small panel behind the magnifying glass, remembered on this device.
+/* Zoom. 1) The size of the whole app: smaller and larger next to the i, remembered on this device.
    2) The seating plan: buttons, two fingers, or Ctrl and the mouse wheel; it can also fill the screen. */
 window.LSAZoom = (() => {
   'use strict';
@@ -22,6 +22,7 @@ media(p ? 1 : size);
   }
   const set = v => { size = v; try { localStorage.setItem('lsa-size', v); } catch (e) {} apply(); dispatchEvent(new Event('resize')); };
   const btn = t => '<button type="button" class="zbtn" data-zz="open" aria-label="Zoom" title="Zoom: make everything larger or smaller"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M7.5 10.5h6M10.5 7.5v6"/></svg>' + (t ? '<span>Zoom</span>' : '') + '</button>';
+  const pill = () => '<span class="zpill" role="group" aria-label="Zoom" title="Zoom: make everything larger or smaller"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><button type="button" data-zz="-1" aria-label="Smaller">−</button><button type="button" class="zz-p" data-zz="0" aria-label="Zoom, back to 100%" title="Back to 100%">' + Math.round(size * 100) + '%</button><button type="button" data-zz="1" aria-label="Larger">+</button></span>';
   const shut = () => { const e = $('#zz'); if (e) e.remove(); };
   function open() {
     if ($('#zz')) return shut(); const d = document.createElement('div'); d.id = 'zz'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Zoom');
@@ -54,5 +55,5 @@ media(p ? 1 : size);
   document.addEventListener('touchend', e => { if (p0 && e.touches.length < 2) { p0 = null; moved = Date.now(); } });
   document.addEventListener('click', e => { if (Date.now() - moved < 350 && e.target.closest('#map')) { e.stopPropagation(); e.preventDefault(); } }, true);   // two fingers never choose a table
   addEventListener('orientationchange', () => setTimeout(apply, 250)); apply();
-  return { btn, bar, get map() { return z; }, step: n => to(n ? z * (n > 0 ? 1.4 : 1 / 1.4) : fit()), after: () => { if (!box()) document.body.classList.remove('mapfull'); shut(); show(); if (document.body.classList.contains('mapfull')) document.querySelectorAll('[data-mz=full]').forEach(e => { e.textContent = 'Close full screen'; }); apply(); } };
+  return { btn, pill, bar, get map() { return z; }, step: n => to(n ? z * (n > 0 ? 1.4 : 1 / 1.4) : fit()), after: () => { if (!box()) document.body.classList.remove('mapfull'); shut(); show(); if (document.body.classList.contains('mapfull')) document.querySelectorAll('[data-mz=full]').forEach(e => { e.textContent = 'Close full screen'; }); apply(); } };
 })();

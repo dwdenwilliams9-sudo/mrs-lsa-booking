@@ -1,6 +1,6 @@
 /* LSA Bookings – offline shell. The latest version is fetched when online; with no internet, or when it does not answer within
    5 seconds, the screens open from this device. Bookings are never kept here – they go to the Google Sheet. */
-const VERSION = 39;
+const VERSION = 40;
 const CORE = ['index.html', 'app.css', 'config.js', 'core.js', 'gala.js', 'zoom.js', 'find.html', 'find.css', 'find.js', 'assets/qr-table.png', 'help.js', 'pivot.js', 'files.js', 'backend.js', 'app.js', 'manifest.webmanifest', 'assets/mrs-badge.png', 'assets/mrs-gala.png', 'assets/sfr-gala.png', 'assets/sfr-badge.jpg', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/apple-touch-icon.png', 'assets/favicon-32.png', 'vendor/exceljs.min.js', 'vendor/fflate.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js'];
 // Offline store of this app only. It is kept in this app's own database, not in the shared browser cache:
 // all apps on this web address share that cache, and another app's update could empty it.
@@ -17,7 +17,10 @@ let slow = 0;   // after one request got no answer, the rest of the page does no
 async function save1(f) { const u = at(f), res = await fetch(u.href, own(u) ? { cache: 'no-cache' } : { mode: 'cors', credentials: 'omit' }); if (!res.ok) throw new Error(f); await putF(keyOf(u), res); }
 async function heal() { const have = new Set(await keysF()); await Promise.all(CORE.filter(f => !have.has(keyOf(at(f)))).map(f => save1(f).catch(() => {}))); }
 self.addEventListener('install', e => e.waitUntil(Promise.all(CORE.map(save1)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// a page of an old version that stayed open cannot update itself: it gets the new version here. Newer pages answer and do it themselves, never during a booking.
+// (Do not wait for navigate(): the page it opens waits for this step to end.)
+const old = c => new Promise(ok => { const m = new MessageChannel(), t = setTimeout(() => ok(true), 2500); m.port1.onmessage = () => { clearTimeout(t); ok(false); }; c.postMessage('version?', [m.port2]); });
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim().then(() => self.clients.matchAll({ type: 'window' })).then(w => Promise.all(w.filter(c => /\/(index\.html)?$/.test(new URL(c.url).pathname)).map(async c => { if (await old(c)) c.navigate(c.url).catch(() => {}); })))));
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || !(own(u) || font(u)) || u.pathname.includes('/videos/')) return;                     // saves, logins and everything else go straight to the network
