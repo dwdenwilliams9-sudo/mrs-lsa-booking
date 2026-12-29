@@ -52,6 +52,7 @@ var LSA = (function () {
   const mgOf = (S, g) => S.groups && g.type !== 'G' ? (mines(S).g[stem(g.team)] || []).filter(x => x.ev === g.ev) : [];   // the management of this captain
   const byCaps = (S, g, p) => isMg(p) && capsOf(S, g).length > 0;
   const mgFree = (S, g) => { const o = []; mgOf(S, g).forEach(x => x.people.forEach(p => { if (isMg(p) && !(p.seats || []).length) o.push({ g: x, p }); })); return o; };
+  const gFree = (S, g) => { const o = []; S.groups.forEach(x => { if (x.type === 'G' && x !== g && x.ev === g.ev) x.people.forEach(p => { if (!(p.seats || []).length && !p.from) o.push({ g: x, p }); }); }); return o; };   // everybody on the lists of the administrators without a seat
   const mgTaken = (S, g) => { const o = []; if (g.type === 'G') return o; (mines(S).c[stem(g.team)] || []).forEach(x => { if (x.ev === g.ev && x.id !== g.id) x.people.forEach(p => { if (p.from) o.push({ id: p.id, w: fullName(p), occ: p.occ, by: groupName(x), t: tabs(p) }); }); }); mgOf(S, g).forEach(x => x.people.forEach(p => { if (isMg(p) && (p.seats || []).length) o.push({ id: p.id, w: fullName(p), occ: p.occ, by: 'an MRS administrator', t: tabs(p) }); })); return o; };
   const guestExp = (S, g) => g.people.reduce((a, p) => a + (byCaps(S, g, p) ? 0 : p.exp || 0), 0);   // seats expected for the people that administrators book
   /* ---------- the team limits may never add up to more than the venue ----------
@@ -76,7 +77,7 @@ var LSA = (function () {
   const UNB = 'Unbooked seats, blocked';
   const MORE = 'You can log in again with the same code to book seats for more people of your team, as long as your limit allows it.';
   const captain = g => g.people.find(p => p.id === g.lead) || g.people.find(p => /captain/i.test(p.occ)) || g.people[0];
-  const groupName = g => g.team + (g.type === 'G' ? ' (management and guests)' : (g.n || 1) > 1 ? ' (captain ' + g.n + ')' : '');
+  const groupName = g => g.team + (g.type === 'G' ? /^mrs (board|staff)|^old boys/i.test(g.team) ? '' : ' (management and guests)' : (g.n || 1) > 1 ? ' (captain ' + g.n + ')' : '');
   const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const holder = p => /await|tbc|tba|unknown|to be |\?|^x+$|vacant/i.test(p.name + ' ' + p.sur);
 
@@ -198,13 +199,13 @@ var LSA = (function () {
 
   /* ---------- people ---------- */
   /** management that the captain said Yes to moves to the captain's team; a No is noted on the list of the mine */
-  function adopt(R, g, list) {
-    const S = R.S; list = Array.isArray(list) ? list : []; if (g.type === 'G') return list; const own = {}, av = {}; g.people.forEach(p => { own[p.id] = 1; }); mgFree(S, g).forEach(x => { av[x.p.id] = x; });
+  function adopt(R, g, list, admin) {   // an administrator may also bring people from other lists of guests, MRS staff and board members into one booking
+    const S = R.S; list = Array.isArray(list) ? list : []; if (g.type === 'G' && !admin) return list; const own = {}, av = {}; g.people.forEach(p => { own[p.id] = 1; }); (g.type === 'G' ? gFree(S, g) : mgFree(S, g)).forEach(x => { av[x.p.id] = x; });
     return list.filter(q => {
       if (!q.mg || own[q.id]) return true; const x = av[q.id], a = yn(q.att);
       if (!x) { if (a !== 'Yes') return false; const t = mgTaken(S, g).find(y => y.id === q.id); throw new Error((clean(q.name, 60) + ' ' + clean(q.sur, 60)).trim() + ' was ' + (t ? 'booked by ' + t.by : 'taken off the list') + ' in the meantime. Choose No for this person, and carry on.'); }
       if (a === 'Yes') { x.g.people = x.g.people.filter(p => p !== x.p); if (x.g.lead === x.p.id) x.g.lead = (x.g.people[0] || {}).id || ''; x.p.from = x.g.id; x.p.seats = []; g.people.push(x.p); R.ch.g[x.g.id] = 1; return true; }
-      if (a === 'No' && x.p.att !== 'No') { x.p.att = 'No'; x.p.partner = ''; R.ch.g[x.g.id] = 1; log(R, 'Management marked as not attending', g, fullName(x.p)); } return false;
+      if (a === 'No' && x.p.att !== 'No') { x.p.att = 'No'; x.p.partner = ''; R.ch.g[x.g.id] = 1; log(R, x.p.occ && isMg(x.p) ? 'Management marked as not attending' : 'Marked as not attending', g, fullName(x.p)); } return false;
     });
   }
   /** management without a seat goes back to the list of the mine, so that another captain can book */
@@ -435,7 +436,7 @@ var LSA = (function () {
   /** what a viewing-only administrator receives: everything except the access codes, because a code gives the right to book */
   function noCodes(S) { const o = JSON.parse(JSON.stringify(S)); o.groups.forEach(g => { g.code = ''; }); o.meta.admins.forEach(a => { a.code = ''; }); return o; }
   function doBook(R, g, list, admin, why) {
-    list = adopt(R, g, list);
+    list = adopt(R, g, list, admin);
     const S = R.S, was = g.status === 'booked', more = was && !admin, had = seatsOf(g), people = more ? keepBooked(g, takePeople(g, list, S, admin)) : takePeople(g, list, S, admin), er = checkPeople(S, g, people, admin); if (er.length) throw new Error(er[0].m);
     if (more && people.reduce((a, p) => a + need(p), 0) <= had) throw new Error('Nobody new is marked as attending. Your confirmed booking stays as it is.');
     const seatless = people.find(p => need(p) && !p.t); if (seatless) throw new Error('Choose a table for ' + fullName(seatless) + '.');
@@ -483,6 +484,12 @@ var LSA = (function () {
     delteam: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300); if (!byAdmin(g)) throw new Error('This team comes from the RSVP workbook, so it cannot be deleted. You can cancel its booking.'); if (!why) throw new Error('Give a reason for deleting.'); freeHolds(R, g); release(R, g, true); log(R, 'Team deleted', g, seatsOf(g) + ' seats released, people: ' + g.people.map(fullName).join(', ') + '. Reason: ' + why); R.S.groups = R.S.groups.filter(x => x !== g); R.ch.gone.push(g.id); },
     delperson: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); if (p.src === 'file') throw new Error('This person comes from the RSVP workbook, so he or she cannot be deleted. Change the booking and choose No instead.'); if (!why) throw new Error('Give a reason for deleting.'); if (g.people.length < 2) throw new Error('This is the only person. Delete the whole team instead.'); const n = (p.seats || []).length; if (n && n === seatsOf(g)) throw new Error('This is the only person with a seat. Cancel the booking first.'); g.people = g.people.filter(x => x !== p); if (g.lead === p.id) g.lead = g.people[0].id; R.ch.g[g.id] = 1; log(R, 'Person deleted', g, fullName(p) + (n ? ', ' + n + ' seats released' : '') + '. Reason: ' + why); },
     move: (R, a) => { const g = gOf(R, a.id), h = gOf(R, a.to), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); if (g.status === 'booked' || h.status === 'booked') throw new Error('One of these teams has a confirmed booking. Cancel or change the booking first.'); if (p.id === g.lead) throw new Error('The team contact cannot be moved.'); g.people = g.people.filter(x => x !== p); h.people.push(p); R.ch.g[g.id] = R.ch.g[h.id] = 1; log(R, 'Person moved to another team', h, fullName(p)); },
+    /* one booking for board members, MRS staff or guests: the group of that name at the event, made when it is not there yet */
+    guests: (R, a) => {
+      const team = clean(a.team, 60); if (!team) throw new Error('Fill in a name for this group.'); if (!R.S.meta.events.some(e => e.id === a.ev)) throw new Error('Choose the event.');
+      let g = R.S.groups.find(x => x.type === 'G' && x.ev === a.ev && key(x.team) === key(team)); if (g) return { id: g.id };
+      g = { id: nextId(R.S, 'g'), type: 'G', n: 1, team, st: '', rg: '', ev: a.ev, code: '', limit: 0, status: 'open', ref: '', at: '', by: '', lead: '', people: [] }; R.S.groups.push(g); R.ch.g[g.id] = 1; log(R, 'Group for a booking added', g, ''); return { id: g.id };
+    },
     team: (R, a) => {
       const t = 'RSG'.indexOf(a.type) >= 0 && a.type ? a.type : 'R', team = clean(a.team, 60), nm = clean(a.name, 60), sn = clean(a.sur, 60); if (!team || !nm || !sn) throw new Error('Fill in the team or mine, and the name and surname of the contact person.'); if (!R.S.meta.events.some(e => e.id === a.ev)) throw new Error('Choose the event.');
       let n = 1; R.S.groups.forEach(g => { if (key(g.team) === key(team) && g.ev === a.ev && g.type === t) n = Math.max(n, (g.n || 1) + 1); });
@@ -501,7 +508,7 @@ var LSA = (function () {
     note: (R, a) => { const g = a.id ? gOf(R, a.id) : null; log(R, clean(a.act, 60), g, clean(a.det, 300)); }
   };
   const gOf = (R, id) => { const g = R.S.groups.find(x => x.id === id); if (!g) throw new Error('That team was not found. Refresh and try again.'); return g; };
-  function saveDraft(R, g, list, admin) { list = adopt(R, g, list); const p = takePeople(g, list, R.S, admin); const d = diffPeople(g.people, p); p.forEach(x => { delete x.t; x.seats = []; }); g.people = p; release(R, g); if (d.length || g.status === 'open') { g.status = 'draft'; R.ch.g[g.id] = 1; log(R, 'Details saved, not yet confirmed', g, d.join('; ')); } }
+  function saveDraft(R, g, list, admin) { list = adopt(R, g, list, admin); const p = takePeople(g, list, R.S, admin); const d = diffPeople(g.people, p); p.forEach(x => { delete x.t; x.seats = []; }); g.people = p; release(R, g); if (d.length || g.status === 'open') { g.status = 'draft'; R.ch.g[g.id] = 1; log(R, 'Details saved, not yet confirmed', g, d.join('; ')); } }
   const C = {   // captains only, and only for their own team
     refresh: () => null,
     twins: (R, a, g) => twins(R.S, g, (a.people || []).slice(0, 200)),
@@ -540,6 +547,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nQuestions? Email ' + S.meta.contact + ' or phone ' + TEL + '.\n\n' + RSV + '\n\nMines Rescue Services South Africa' };
   }
-  return { TEL, RSV, isMrs, MRSBK, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, isMg, stem, capsOf, mgOf, mgFree, mgTaken, byCaps, guestExp, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { TEL, RSV, isMrs, MRSBK, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, isMg, stem, capsOf, mgOf, mgFree, mgTaken, byCaps, guestExp, gFree, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
