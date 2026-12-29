@@ -37,6 +37,7 @@ var LSA = (function () {
   const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const closeOf = e => e.close || (e.date ? addDays(e.date, -30) : '');
   const isLate = (e, today) => !!e.date && today > addDays(e.date, -30);
+  /* a team's own limit (g.limit) counts attendees: members and partners together. The general limits in Settings count members, each with a partner. */
   const limitOf = (S, g) => g.limit || (g.type === 'G' ? 0 : S.groups ? fits(S)[g.ev][g.type] : S.meta.lim[g.type]);
   /* ---------- the team limits may never add up to more than the venue ----------
      For each event: seats available (1000 less the seats MRS reserved) against what everybody together may book. If the limits in
@@ -45,7 +46,7 @@ var LSA = (function () {
   function fitOf(S, ev, set) {
     set = set || S.meta.lim; const o = { cap: TABLES * SEATS, res: 0, guests: 0, nR: 0, nS: 0, set: { R: set.R, S: set.S } }, b = S.blocks[ev] || {}, tm = []; let fix = 0;
     Object.keys(b).forEach(t => Object.keys(b[t]).forEach(s => { if (String(b[t][s]).indexOf(UNB) !== 0) o.res++; })); o.cap -= o.res;
-    S.groups.forEach(g => { if (g.ev !== ev) return; const n = seatsOf(g); if (g.type === 'G') { const x = Math.max(n, g.people.reduce((a, p) => a + (p.exp || 0), 0)); o.guests += x; fix += x; return; } o['n' + g.type]++; if (g.shut) fix += n; else if (g.limit) fix += Math.max(n, g.limit * 2); else tm.push([g.type, n]); });
+    S.groups.forEach(g => { if (g.ev !== ev) return; const n = seatsOf(g); if (g.type === 'G') { const x = Math.max(n, g.people.reduce((a, p) => a + (p.exp || 0), 0)); o.guests += x; fix += x; return; } o['n' + g.type]++; if (g.shut) fix += n; else if (g.limit) fix += Math.max(n, g.limit); else tm.push([g.type, n]); });
     const sum = l => tm.reduce((a, x) => a + Math.max(x[1], l[x[0]] * 2), fix), use = { R: set.R, S: set.S }; o.want = o.sum = sum(use);
     while (o.sum > o.cap && (use.R > 1 || use.S > 1)) { if (use.R >= use.S) use.R--; else use.S--; o.sum = sum(use); }
     o.R = use.R; o.S = use.S; o.room = o.cap - o.sum; o.ok = o.room >= 0; o.cut = o.want > o.cap; return o;
@@ -53,7 +54,8 @@ var LSA = (function () {
   const memo = new WeakMap(), fits = S => { let f = memo.get(S); if (!f) { f = {}; S.meta.events.forEach(e => { f[e.id] = fitOf(S, e.id); }); memo.set(S, f); } return f; }, refit = S => { memo.delete(S); return fits(S); };
   /* seats booked by a team; seats it may book (every member plus a partner; guests: as on the RSVP sheet); and what is left of that */
   const seatsOf = g => g.status === 'booked' ? g.people.reduce((a, p) => a + (p.seats || []).length, 0) : 0;
-  const allowed = (S, g) => Math.max(seatsOf(g), limitOf(S, g) * 2 || g.people.reduce((a, p) => a + (p.exp || 0), 0));
+  const seatLim = (S, g) => g.limit || limitOf(S, g) * 2;
+  const allowed = (S, g) => Math.max(seatsOf(g), seatLim(S, g) || g.people.reduce((a, p) => a + (p.exp || 0), 0));
   const restOf = (S, g) => allowed(S, g) - seatsOf(g);
   const byAdmin = g => g.people.length > 0 && g.people.every(p => p.src === 'administrator');
   const UNB = 'Unbooked seats, blocked';
@@ -227,7 +229,7 @@ var LSA = (function () {
     });
     if (S.groups) twins(S, g, go).filter(x => x.kind === 'same').forEach(x => er.push({ id: x.id, i: people.findIndex(p => p.id === x.id), f: 'name', w: x.w, m: twinMsg(x) }));
     if (!go.length) er.push({ f: 'team', m: 'Nobody is marked as attending.' });
-    if (lim && go.length > lim) er.push({ f: 'team', m: 'Your team is over its limit. ' + (admin ? 'Open the team on Bookings to see or change its limit.' : LIMITS) });
+    if (g.limit ? go.length + go.filter(p => p.partner === 'Yes').length > g.limit : lim && go.length > lim) er.push({ f: 'team', m: 'Your team is over its limit. ' + (admin ? 'Open the team on Bookings to see or change its limit.' : LIMITS) });
     return er;
   }
 
@@ -266,7 +268,7 @@ var LSA = (function () {
       const c = captain(g) || { name: '', sur: '', cell: '' }, e = evOf(S, g.ev), b = g.status === 'booked', al = allowed(S, g), rest = restOf(S, g), lim = limitOf(S, g), n = g.people.filter(p => p.att !== 'No').length;
       g.people.forEach(p => { if (p.aw && !(b && (p.seats || []).length)) add(p.att === 'No' ? 'awno' : 'aw', [g], fullName(p), awType(p.aw), { p }); });
       if (!b) add(g.type === 'G' ? 'guest' : 'team', [g], fullName(c) || 'No contact', g.shut ? 'Blocked: ' + rest + ' seats' : (g.status === 'draft' ? 'Started, not confirmed' : 'Not started') + ', ' + (g.type === 'G' ? g.people.length + ' people' : 'may book ' + al + ' seats') + (g.type === 'G' ? '' : '. Booking closes ' + closeOf(e)), { p: c }); else if (rest && g.type !== 'G') add('part', [g], fullName(c), seatsOf(g) + ' of ' + al + ' seats booked, ' + rest + (g.shut ? ' blocked' : ' left'), { p: c });
-      if (lim && n > lim) add('over', [g], fullName(c), n + ' people on the list, limit ' + lim, { p: c });
+      if (lim && n > lim) add('over', [g], fullName(c), n + ' people on the list, limit ' + lim + (g.limit ? ' attendees, partners included' : ' members'), { p: c });
       const m = []; if (g.type !== 'G') { if (!g.people.some(p => /captain/i.test(p.occ))) m.push('no captain on the list'); if (!g.code && !hide) m.push('no access code'); if (!c.cell) m.push('no cellular number for the contact'); } if (m.length) add('info', [g], fullName(c) || 'No contact', m.join(', '), { p: c });
     });
     S.meta.events.forEach(e => { const x = f[e.id]; if (x && (x.cut || !x.ok)) out.push({ k: 'cap', gs: [], evId: e.id, ev: e.name, who: '', det: 'The settings allow ' + x.want + ' seats and ' + x.cap + ' are available. In use: Proto ' + x.R + ' and SFR ' + x.S + ' members per team' }); });
@@ -429,7 +431,7 @@ var LSA = (function () {
       if (a.seats) { const m = seatMap(S, e.id), b = S.blocks[e.id] = S.blocks[e.id] || {}; for (let i = 1; i <= TABLES; i++) { if (a.on) freeSeats(m, i).forEach(s => { if (w[i]) { k++; return; } (b[i] = b[i] || {})[s] = UNB + (why ? ': ' + why : ''); n++; }); else if (b[i]) { Object.keys(b[i]).forEach(s => { if (b[i][s].indexOf(UNB) === 0) { delete b[i][s]; n++; } }); if (!Object.keys(b[i]).length) delete b[i]; } } R.ch.blocks[e.id] = 1; }
       log(R, a.on ? 'Unbooked seats blocked' : 'Unbooked seats released', null, e.name + ': ' + t + ' teams, ' + n + ' seats at the venue' + (why ? '. Reason: ' + why : '') + (k ? '. ' + k + ' seats that are being booked now were left alone' : '')); return { n, t, k };
     },
-    limit: (R, a) => { const g = gOf(R, a.id), n = Math.max(0, Math.min(200, Math.floor(Number(a.n)) || 0)); log(R, 'Seat limit changed', g, (limitOf(R.S, g) || 'none') + ' to ' + (n || R.S.meta.lim[g.type] || 'none') + ' members'); g.limit = n; R.ch.g[g.id] = 1; },
+    limit: (R, a) => { const g = gOf(R, a.id), n = Math.max(0, Math.min(400, Math.floor(Number(a.n)) || 0)); log(R, 'Seat limit changed', g, (seatLim(R.S, g) || 'none') + ' to ' + (n || R.S.meta.lim[g.type] * 2 || 'none') + ' attendees (members and partners)'); g.limit = n; R.ch.g[g.id] = 1; },
     lead: (R, a) => { const g = gOf(R, a.id), p = g.people.find(x => x.id === a.pid); if (!p) throw new Error('That person is not in this team.'); g.lead = p.id; R.ch.g[g.id] = 1; log(R, 'Team contact changed', g, fullName(p)); },
     /* only what an administrator added can be deleted; people and teams from the RSVP workbook stay, their booking can be cancelled */
     delteam: (R, a) => { const g = gOf(R, a.id), why = clean(a.why, 300); if (!byAdmin(g)) throw new Error('This team comes from the RSVP workbook, so it cannot be deleted. You can cancel its booking.'); if (!why) throw new Error('Give a reason for deleting.'); freeHolds(R, g); log(R, 'Team deleted', g, seatsOf(g) + ' seats released, people: ' + g.people.map(fullName).join(', ') + '. Reason: ' + why); R.S.groups = R.S.groups.filter(x => x !== g); R.ch.gone.push(g.id); },
@@ -492,6 +494,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref, body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nDate: ' + e.date + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + FIND + ' and type your name. No access code is needed.\n\nQuestions? Email ' + S.meta.contact + ' or phone ' + TEL + '.\n\nMines Rescue Services South Africa' };
   }
-  return { TEL, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { TEL, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;

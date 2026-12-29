@@ -5,7 +5,7 @@
  * This file is built from core.js (the booking rules) and _head.gs (the sheet storage).
  */
 const TZ = 'Africa/Johannesburg', T_P = 'Actual Data RSVP', T_G = 'Teams and Codes', T_B = 'Reserved Seats', T_A = 'Audit Trail', T_M = 'Administrators', T_S = 'Settings';
-const H_G = ['Team ID', 'Access Code', 'Type (R, S or G)', 'Captain Number', 'Team / Mine', 'Station', 'Region', 'Event ID', 'Member Limit', 'Status', 'Booking Reference', 'Booked At', 'Booked By', 'Contact Person ID', 'Order', 'Unbooked Seats'];
+const H_G = ['Team ID', 'Access Code', 'Type (R, S or G)', 'Captain Number', 'Team / Mine', 'Station', 'Region', 'Event ID', 'Attendee Limit', 'Status', 'Booking Reference', 'Booked At', 'Booked By', 'Contact Person ID', 'Order', 'Unbooked Seats'];
 const H_B = ['Event ID', 'Table', 'Seat', 'Reserved For'], H_A = ['Date and Time', 'Person', 'Role', 'Action', 'Team / Mine', 'Event', 'Reference', 'Details'], H_M = ['Name', 'Email', 'Access Code', 'Active', 'Rights'], H_S = ['Key', 'Value'];
 const FIRST = 4;   // first data row on the RSVP tab: rows 1 to 3 are the headings, as in the original workbook
 
