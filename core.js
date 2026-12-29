@@ -241,14 +241,16 @@ var LSA = (function () {
     multi: ['Booked at more than one event', 'The same name and surname has seats at different events. This is in order for MRS staff who attend several evenings.', 0],
     list: ['Duplicated name in the database, not all booked', 'The same name and surname is on the lists of different teams or events, and is not booked everywhere yet. Check it before the captains book.', 0],
     cell: ['One cellular number, different names', 'People with different names in different teams were booked at the same event with the same cellular number. It can be one person whose name was spelled in two ways.', 0],
-    aw: ['Award recipients not booked yet', 'These people receive a long service award this year and have no seat yet.', 1],
+    aw: ['Award recipients not booked yet', 'These people are expected to receive a long service award this year and have no seat yet.', 1],
+    awdup: ['Award recipients duplicated', 'The same name and surname is an award recipient more than once, so the award would be counted and ordered more than once. Take the extra award off, unless it is two different people.', 1],
     awno: ['Award recipients not attending', 'These award recipients are marked as not attending. Arrange how they receive their award.', 1],
-    team: ['Captains and teams not booked yet', 'No confirmed booking yet. Remind the captain before the booking closes.', 1],
-    part: ['Teams with seats left to book', 'The booking is confirmed, but the team limit allows more seats.', 1],
-    guest: ['Management and guests not booked yet', 'Administrators make these bookings.', 1],
-    over: ['More people than the limit', 'The team lists more people than its limit, so not everybody can be booked.', 2],
-    info: ['Captain or contact details missing', 'Without these details the team cannot book or cannot be reached.', 2],
-    cap: ['Team limits lowered for the venue', 'The limits allow more seats than the venue has, so the app uses lower limits here.', 2]
+    awch: ['Award differs from the MRS database', 'The award was changed after the workbook was loaded. Check which one is right before the awards are ordered.', 1],
+    team: ['Captains and teams not booked yet', 'No confirmed booking yet. Remind the captain before the booking closes.', 2],
+    part: ['Teams with seats left to book', 'The booking is confirmed, but the team limit allows more seats.', 2],
+    guest: ['Management and guests not booked yet', 'Administrators make these bookings.', 2],
+    over: ['More people than the limit', 'The team lists more people than its limit, so not everybody can be booked.', 3],
+    info: ['Captain or contact details missing', 'Without these details the team cannot book or cannot be reached.', 3],
+    cap: ['Team limits lowered for the venue', 'The limits allow more seats than the venue has, so the app uses lower limits here.', 3]
   };
   function exceptions(S, hide) {   // hide: the viewer does not see the access codes
     const out = [], ok = S.meta.okx || {}, add = (k, gs, who, det, o) => out.push(Object.assign({ k, gs, who, det, ev: gs.length ? [...new Set(gs.map(g => evOf(S, g.ev).name))].join(' and ') : '' }, o)), nm = {}, ph = {}, tn = gs => [...new Set(gs.map(groupName))].join(' and ');
@@ -260,13 +262,14 @@ var LSA = (function () {
       const one = {}; Object.keys(ev).forEach(e => { one[e] = ev[e].some((x, i) => ev[e].some((y, j) => j > i && samePhone(x.p, y.p))); if (one[e]) dup('sure', e + ':' + k, ev[e], ev[e].map(x => seat(x) + ' (' + x.p.occ + ')').join('; ')); });
       Object.keys(by).forEach(t => { if (by[t].length > 1 && !one[by[t][0].g.ev]) dup('same', t + ':' + k, by[t], by[t].map(seat).join('; ')); });
       Object.keys(ev).forEach(e => { if (!one[e] && new Set(ev[e].map(x => key(x.g.team))).size > 1) dup('other', e + ':' + k, ev[e], ev[e].map(seat).join('; ')); });
+      const W = L.filter(x => x.p.aw); if (W.length > 1) dup('awdup', k, W, W.map(x => awType(x.p.aw) + ': ' + evOf(S, x.g.ev).name + ', ' + seat(x)).join('; '));
       if (Object.keys(by).length > 1 && L.some(x => !x.n)) dup('list', k, L, L.map(x => evOf(S, x.g.ev).name + ': ' + seat(x)).join('; '));
       if (Object.keys(ev).length > 1) dup('multi', Object.keys(ev).sort().join('+') + ':' + k, L.filter(x => x.n), L.filter(x => x.n).map(x => evOf(S, x.g.ev).name + ': ' + seat(x)).join('; '));
     });
     Object.keys(ph).sort().forEach(k => { const L = ph[k]; if (new Set(L.map(x => nkey(x.p))).size > 1 && new Set(L.map(x => key(x.g.team))).size > 1) dup('cell', k, L, L[0].p.cell.replace(/^\+27/, '0') + ': ' + L.map(x => fullName(x.p) + ' (' + x.g.team + ')').join('; ')); });
     const f = fits(S); S.groups.forEach(g => {
       const c = captain(g) || { name: '', sur: '', cell: '' }, e = evOf(S, g.ev), b = g.status === 'booked', al = allowed(S, g), rest = restOf(S, g), lim = limitOf(S, g), n = g.people.filter(p => p.att !== 'No').length;
-      g.people.forEach(p => { if (p.aw && !(b && (p.seats || []).length)) add(p.att === 'No' ? 'awno' : 'aw', [g], fullName(p), awType(p.aw), { p }); });
+      g.people.forEach(p => { if (p.src === 'file' && (p.aw || '') !== (p.aw0 || '')) add('awch', [g], fullName(p), 'Now: ' + (awType(p.aw) || 'no award') + '. MRS database: ' + (awType(p.aw0) || 'no award'), { p }); if (p.aw && !(b && (p.seats || []).length)) add(p.att === 'No' ? 'awno' : 'aw', [g], fullName(p), awType(p.aw), { p }); });
       if (!b) add(g.type === 'G' ? 'guest' : 'team', [g], fullName(c) || 'No contact', g.shut ? 'Blocked: ' + rest + ' seats' : (g.status === 'draft' ? 'Started, not confirmed' : 'Not started') + ', ' + (g.type === 'G' ? g.people.length + ' people' : 'may book ' + al + ' seats') + (g.type === 'G' ? '' : '. Booking closes ' + closeOf(e)), { p: c }); else if (rest && g.type !== 'G') add('part', [g], fullName(c), seatsOf(g) + ' of ' + al + ' seats booked, ' + rest + (g.shut ? ' blocked' : ' left'), { p: c });
       if (lim && n > lim) add('over', [g], fullName(c), n + ' people on the list, limit ' + lim + (g.limit ? ' attendees, partners included' : ' members'), { p: c });
       const m = []; if (g.type !== 'G') { if (!g.people.some(p => /captain/i.test(p.occ))) m.push('no captain on the list'); if (!g.code && !hide) m.push('no access code'); if (!c.cell) m.push('no cellular number for the contact'); } if (m.length) add('info', [g], fullName(c) || 'No contact', m.join(', '), { p: c });
@@ -359,7 +362,7 @@ var LSA = (function () {
     });
     S.groups = S.groups.filter(g => { if (g.people.length) return true; R.ch.gone.push(g.id); return false; });
     let nC = 0; S.groups.forEach(g => { const c = g.people.find(p => p.id === g.lead); if (g.type !== 'G' && c && !g.code) { g.code = newCode(S, g.type, R.env, used); nC++; R.ch.g[g.id] = 1; } });
-    if (a.lists) { const L = a.lists; S.meta.lists = { stations: (L.stations || []).map(x => clean(x, 40)), regions: (L.regions || []).map(x => ({ r: clean(x.r, 40), e: clean(x.e, 40), d: clean(x.d, 10), h: clean(x.h, 60) })), teams: (L.teams || []).map(x => ({ t: clean(x.t, 60), r: clean(x.r, 40) })), occ: OCC.slice() }; }
+    if (a.lists) { const L = a.lists; S.meta.lists = { stations: (L.stations || []).map(x => clean(x, 40)), regions: (L.regions || []).map(x => ({ r: clean(x.r, 40), e: clean(x.e, 40), d: clean(x.d, 10), h: clean(x.h, 60) })), teams: (L.teams || []).map(x => ({ t: clean(x.t, 60), r: clean(x.r, 40) })), raw: Array.isArray(L.raw) ? L.raw.slice(0, 400).map(r => (r || []).slice(0, 15).map(v => typeof v === 'number' ? v : clean(v, 80))) : undefined, occ: OCC.slice() }; }
     const left = P.diff.concat(P.prot).length - (nF - P.evs.filter(e => pick[e.k] && !e.lock).length);
     log(R, 'Upload of the RSVP sheet', null, clean(a.file, 80) + ': ' + nAdd + ' people added, ' + nF + ' overwritten, ' + left + ' differences left unchanged (' + P.prot.length + ' of them protected bookings), ' + nC + ' access codes made');
     return { add: nAdd, force: nF, left, kept: P.prot.length, groups: nG, codes: nC, lost };

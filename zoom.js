@@ -2,7 +2,7 @@
    2) The seating plan: buttons, two fingers, or Ctrl and the mouse wheel; it can also fill the screen. */
 window.LSAZoom = (() => {
   'use strict';
-  const ST = [.8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2], $ = s => document.querySelector(s), vp = $('meta[name=viewport]'), vp0 = vp ? vp.content : '';
+  const ST = [.5, .6, .7, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2], $ = s => document.querySelector(s), vp = $('meta[name=viewport]'), vp0 = vp ? vp.content : '';
   // on a phone or tablet the page is laid out for a narrower screen, so nothing falls off at the side; elsewhere the page itself is enlarged
   const phone = () => vp && self === top && matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 1100 && !matchMedia('(hover:hover)').matches;
   const most = () => phone() ? Math.max(...ST.filter(k => k === 1 || Math.min(screen.width, screen.height) / k >= 285)) : 2;
