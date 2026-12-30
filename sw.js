@@ -1,6 +1,6 @@
 /* LSA Bookings – offline shell. The latest version is fetched when online; with no internet, or when it does not answer within
    5 seconds, the screens open from this device. Bookings are never kept here – they go to the Google Sheet. */
-const VERSION = 61;
+const VERSION = 62;
 const CORE = ['index.html', 'app.css', 'config.js', 'core.js', 'gala.js', 'zoom.js', 'find.html', 'find.css', 'find.js', 'assets/qr/E1.png', 'assets/qr/E2.png', 'assets/qr/E3.png', 'assets/qr/E4.png', 'assets/qr/E5.png', 'assets/qr/E6.png', 'help.js', 'pivot.js', 'files.js', 'backend.js', 'app.js', 'manifest.webmanifest', 'assets/mrs-badge.png', 'assets/mrs-gala.png', 'assets/sfr-gala.png', 'assets/sfr-badge.jpg', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/apple-touch-icon.png', 'assets/favicon-32.png', 'vendor/exceljs.min.js', 'vendor/fflate.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js'];
 // Offline store of this app only. It is kept in this app's own database, not in the shared browser cache:
 // all apps on this web address share that cache, and another app's update could empty it.

@@ -154,3 +154,4 @@ tr.over td{background:#fdecec;font-weight:600}label.f small{font-weight:400;colo
 .evb{margin:12px 0 0;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;background:#12070a;color:#fff;border-left:6px solid var(--gold);border-radius:4px;padding:9px 14px}.evb b{font-size:16px}.evb span{font-size:18px;font-weight:700;color:#ffdd00}.evd{display:block;font-size:20px;font-weight:700;color:#ffe9a8}.evd b{display:block;font-size:17px;color:#fff}
 .evb{margin-bottom:16px!important}
 .tot .ovs{display:block;font-style:normal;font-weight:700;font-size:13.5px;color:#b3122d}#ovl:empty{display:none}
+.popi{font-size:12.5px;line-height:1.45;font-weight:400;opacity:.88;margin:0}.check .popi{display:block;margin-top:4px;font-size:13px}
