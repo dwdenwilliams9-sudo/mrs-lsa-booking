@@ -35,15 +35,15 @@ media(p ? 1 : size);
   });
 
   /* ---------- seating plan ---------- */
-  const MAX = 6; let z = innerWidth < 700 ? 2.4 : 1;
-  const box = () => $('#map'), fit = () => { const b = box(), s = b && b.querySelector('svg'); if (!s) return 1; const v = s.viewBox.baseVal; return Math.max(.35, Math.min(1, b.clientHeight && document.body.classList.contains('mapfull') ? (b.clientHeight - 66) / (b.clientWidth * v.height / v.width) : 1)); };
+  const MAX = 6, MIN = .25, MS = [.25, .35, .5, .6, .7, .8, .9, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6]; let zf = null, z = innerWidth < 700 ? 2.4 : 1;
+  const box = () => $('#map'), fit = () => { const b = box(), s = b && b.querySelector('svg'); if (!s) return 1; const v = s.viewBox.baseVal; const h = document.body.classList.contains('mapfull') ? b.clientHeight - 66 : parseFloat(getComputedStyle(b).maxHeight) - 3; return Math.max(MIN, Math.min(1, h > 0 ? h / (b.clientWidth * v.height / v.width) : 1)); };   // the largest size that shows every table
   const show = () => document.querySelectorAll('.mz-p').forEach(e => { e.textContent = Math.round(z * 100) + '%'; });
   function to(n, x, y) {   // x, y: the point of the plan that stays where it is
     const b = box(), s = b && b.querySelector('svg'); if (!s) return; if (x == null) { x = b.clientWidth / 2; y = b.clientHeight / 2; }
-    const sx = s.offsetLeft || 0, w0 = s.getBoundingClientRect().width, r = [(b.scrollLeft + x), (b.scrollTop + y)]; const old = z; z = Math.max(fit(), Math.min(MAX, n));
+    const sx = s.offsetLeft || 0, w0 = s.getBoundingClientRect().width, r = [(b.scrollLeft + x), (b.scrollTop + y)]; const old = z; z = Math.max(MIN, Math.min(MAX, n));
     s.style.width = z * 100 + '%'; const k = z / old; b.scrollLeft = r[0] * k - x; b.scrollTop = r[1] * k - y; show();
   }
-  function full(on) { document.body.classList.toggle('mapfull', on); document.querySelectorAll('[data-mz=full]').forEach(e => { e.textContent = on ? 'Close full screen' : 'Full screen'; }); to(on ? (innerWidth < 700 ? z : fit()) : Math.max(1, z)); }
+  function full(on) { document.body.classList.toggle('mapfull', on); document.querySelectorAll('[data-mz=full]').forEach(e => { e.textContent = on ? 'Close full screen' : 'Full screen'; }); if (on) zf = z; const back = zf || 1; if (!on) zf = null; to(on ? (innerWidth < 700 ? z : fit()) : back); }
   const bar = '<div class="row zb" role="group" aria-label="Zoom the seating plan"><button class="btn sm" data-a="zoom" data-z="-1" aria-label="Zoom out">−</button><span class="mz-p" aria-live="polite">100%</span><button class="btn sm" data-a="zoom" data-z="1" aria-label="Zoom in">+</button><button class="btn sm" data-a="zoom" data-z="0">Whole venue</button><button class="btn sm" data-mz="full">Full screen</button></div>';
   document.addEventListener('click', e => { if (e.target.closest('[data-mz=full]')) full(!document.body.classList.contains('mapfull')); });
   document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; shut(); if (document.body.classList.contains('mapfull') && $('#dlg').hidden) full(false); });
@@ -55,5 +55,5 @@ media(p ? 1 : size);
   document.addEventListener('touchend', e => { if (p0 && e.touches.length < 2) { p0 = null; moved = Date.now(); } });
   document.addEventListener('click', e => { if (Date.now() - moved < 350 && e.target.closest('#map')) { e.stopPropagation(); e.preventDefault(); } }, true);   // two fingers never choose a table
   addEventListener('orientationchange', () => setTimeout(apply, 250)); apply();
-  return { btn, pill, bar, get map() { return z; }, step: n => to(n ? z * (n > 0 ? 1.4 : 1 / 1.4) : fit()), after: () => { if (!box()) document.body.classList.remove('mapfull'); shut(); show(); if (document.body.classList.contains('mapfull')) document.querySelectorAll('[data-mz=full]').forEach(e => { e.textContent = 'Close full screen'; }); apply(); } };
+  return { btn, pill, bar, get map() { return z; }, step: n => to(!n ? fit() : n > 0 ? MS.find(m => m > z + .005) || MAX : MS.filter(m => m < z - .005).pop() || MIN), after: () => { if (!box()) document.body.classList.remove('mapfull'); shut(); show(); if (document.body.classList.contains('mapfull')) document.querySelectorAll('[data-mz=full]').forEach(e => { e.textContent = 'Close full screen'; }); apply(); } };
 })();
