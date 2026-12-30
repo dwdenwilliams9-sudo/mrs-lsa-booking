@@ -364,8 +364,17 @@ var LSA = (function () {
     return out;
   }
   const twinMsg = x => x.w + ' is already booked for ' + x.team + ' at ' + x.ev + ', table ' + x.t + (x.c ? ', with the same cellular number. This is the same person, and a duplicated booking is not allowed, also not with another team or occupation. If it really is another person, fill in that person\'s own cellular number.' : '. Duplicated bookings of the same person are not allowed. If this is another person with the same name, add a second name or an initial.');
+  /* the limit of a team in figures. An own limit counts seats (members and partners); the general limit counts people, each with a partner. */
+  const pl = (n, w) => n + ' ' + (w === 'person' ? (n === 1 ? 'person' : 'people') : w + (n === 1 ? '' : 's'));
+  function limInfo(S, g, people) {
+    const lim = limitOf(S, g); if (!lim) return null; const own = !!g.limit, go = people.filter(p => p.att === 'Yes'), sz = p => p.partner === 'Yes' ? 2 : 1, seats = go.reduce((n, p) => n + sz(p), 0);
+    const over = Math.max(0, (own ? seats : go.length) - lim), f = go.filter(p => !(p.seats || []).length).map(sz).sort((a, b) => a - b), sum = a => a.reduce((x, y) => x + y, 0), lo = own ? over : sum(f.slice(0, over)), hi = own ? over : sum(f.slice(-over || f.length));
+    const is = own ? pl(lim, 'seat') + ', partners included' : pl(lim, 'person') + ', each with a partner (' + lim * 2 + ' seats)', listed = people.filter(p => p.att !== 'No').length;
+    return { lim, own, over, seats, n: go.length, is, listed, cut: own ? pl(over, 'seat') : pl(over, 'person') + ' (' + (lo === hi || !lo ? pl(hi || over, 'seat') : lo + ' to ' + hi + ' seats, depending on their partners') + ')', short: over ? pl(over, own ? 'seat' : 'person') + ' over the limit of ' + lim : '' };
+  }
+  const overMsg = (x, admin) => (admin ? 'This team is over its limit. The limit is ' : 'Your team is over its limit. Your limit is ') + x.is + '. ' + (admin ? 'Chosen now: ' : 'You have chosen ') + (x.own ? '' : pl(x.n, 'person') + ', ') + pl(x.seats, 'seat') + '. Reduce the booking by ' + x.cut + ' to stay within the limit: choose No for ' + (x.own ? 'people or partners' : pl(x.over, 'person')) + '. ' + (admin ? 'Or open the team on Bookings to change its limit.' : 'Only your MRS Rescue Station Manager can amend the limit.');
   function checkPeople(S, g, people, admin) {
-    const er = [], lim = limitOf(S, g), go = people.filter(p => p.att === 'Yes');
+    const er = [], go = people.filter(p => p.att === 'Yes');
     const nm = {};
     people.forEach((p, i) => {
       const w = fullName(p) || 'Person ' + (i + 1), add = (f, m) => er.push({ id: p.id, i, f, m, w });
@@ -384,7 +393,7 @@ var LSA = (function () {
     });
     if (S.groups) twins(S, g, go).filter(x => x.kind === 'same').forEach(x => er.push({ id: x.id, i: people.findIndex(p => p.id === x.id), f: 'name', w: x.w, m: twinMsg(x) }));
     if (!go.length) er.push({ f: 'team', m: 'Nobody is marked as attending.' });
-    if (g.limit ? go.length + go.filter(p => p.partner === 'Yes').length > g.limit : lim && go.length > lim) er.push({ f: 'team', m: 'Your team is over its limit. ' + (admin ? 'Open the team on Bookings to see or change its limit.' : LIMITS) });
+    const li = limInfo(S, g, people); if (li && li.over) er.push({ f: 'team', lim: 1, m: overMsg(li, admin) });
     return er;
   }
 
@@ -671,6 +680,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref + ' for ' + longDay(e.date), body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nEvent date: ' + longDay(e.date) + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + findUrl(g.ev) + ' and type your name. No access code is needed. This link and QR code are only for ' + longDay(e.date) + ' (' + e.name + '). Every event has its own.\n\nQuestions? Email ' + S.meta.contact + ' or phone ' + TEL + '.\n\n' + RSV + '\n\nMines Rescue Services South Africa' };
   }
-  return { TEL, RSV, isMrs, MRSBK, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, findUrl, qrUrl, longDay, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, isMg, stem, capsOf, mgOf, mgFree, mgTaken, byCaps, guestExp, gFree, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { limInfo, overMsg, TEL, RSV, isMrs, MRSBK, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, findUrl, qrUrl, longDay, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, isMg, stem, capsOf, mgOf, mgFree, mgTaken, byCaps, guestExp, gFree, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
