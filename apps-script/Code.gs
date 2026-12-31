@@ -345,7 +345,7 @@ var LSA = (function () {
     const out = (Array.isArray(list) ? list : []).slice(0, 400).map(q => {
       const o = old[q.id] && !seen[q.id] ? old[q.id] : null; if (o) seen[o.id] = 1;
       const p = o ? JSON.parse(JSON.stringify(o)) : { id: nextId(S, 'p'), exp: 0, aw0: '', src: admin ? 'administrator' : 'captain', seats: [] };
-      p.name = clean(q.name, 60); p.sur = clean(q.sur, 60); p.occ = occFix(q.occ); p.cell = cell(q.cell); p.alt = cell(q.alt); p.email = clean(q.email, 100);
+      p.name = clean(q.name, 60); p.sur = clean(q.sur, 60); if (o) { const k = listed(o); if (k[0] === key(p.name) && k[1] === key(p.sur)) delete p.o; else if (!o.o && k[0] === key(o.name) && k[1] === key(o.sur)) p.o = { name: o.name, sur: o.sur }; } p.occ = occFix(q.occ); p.cell = cell(q.cell); p.alt = cell(q.alt); p.email = clean(q.email, 100);
       p.att = yn(q.att); p.partner = yn(q.partner); p.diet = dietOk(q.diet); p.diet2 = p.partner === 'Yes' ? dietOk(q.diet2) : ''; p.aw = AW.indexOf(q.aw) >= 0 ? q.aw : ''; p.t = Math.floor(Number(q.t)) || 0; return p;
     });
     g.people.forEach(p => { if (!seen[p.id]) { if (p.src === 'file') { const k = JSON.parse(JSON.stringify(p)); k.att = 'No'; k.partner = ''; k.t = 0; out.push(k); } } });
@@ -362,6 +362,16 @@ var LSA = (function () {
      Same name and surname, same date and already confirmed: refused if it is the same team / mine, or if the cellular number is the same
      (then it is the same person, whatever the team or occupation). Anywhere else in the database: flagged only. */
   const phones = p => [cell(p.cell), cell(p.alt)].filter(Boolean), samePhone = (p, q) => { const a = phones(p); return phones(q).some(c => a.includes(c)); };
+  /* The name as MRS listed it, if somebody typed another one over it: { name, sur, same } (same = only the spelling), else null.
+     The record key keeps the listed name; p.o keeps it as it was written, from the first change on. */
+  const lev = (a, b) => { let r = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(q[j - 1] + 1, r[j] + 1, r[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); r = q; } return r[b.length]; };
+  const listed = p => String(p.k || '').split('#')[0].split('|').slice(1, 3);
+  function wasName(p) {
+    const k = listed(p), n = key(p.name), s = key(p.sur); if (!k[0] || !k[1] || k[0] === n && k[1] === s) return null;
+    const cap = x => x.charAt(0).toUpperCase() + x.slice(1), o = p.o || { name: cap(k[0]), sur: cap(k[1]) }; if (holder(o)) return null;
+    const near = (a, b) => a === b || lev(a, b) <= (x => x > 6 ? 2 : x > 4 ? 1 : 0)(Math.min(a.length, b.length)), part = (a, b) => near(a, b) || a.length > 1 && b.length > 1 && (a.startsWith(b) || b.startsWith(a));
+    return { name: o.name, sur: o.sur, same: part(k[0], n) && near(k[1], s) || k[0] === s && k[1] === n };
+  }
   const nkey = p => { const f = x => String(x == null ? '' : x).normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''); return f(p.name) && f(p.sur) ? f(p.name) + '|' + f(p.sur) : ''; };
   function twins(S, g, people) {
     const date = evOf(S, g.ev).date, had = {}, out = [], want = {}; g.people.forEach(p => { if (g.status === 'booked' && (p.seats || []).length) had[p.id] = nkey(p); });
@@ -415,6 +425,7 @@ var LSA = (function () {
     awdup: ['Award recipients duplicated', 'The same name and surname is an award recipient more than once, so the award would be counted and ordered more than once. Take the extra award off, unless it is two different people.', 1],
     awno: ['Award recipients not attending', 'These award recipients are marked as not attending. Arrange how they receive their award.', 1],
     awch: ['Award differs from the MRS database', 'The award was changed after the workbook was loaded. Check which one is right before the awards are ordered.', 1],
+    name: ['Names changed after MRS listed them', 'Another name was typed over the name in the MRS database. The award stays on that line. If it is another person, open the team and correct the award, and add the right person.', 1],
     team: ['Captains and teams not booked yet', 'No confirmed booking yet. Remind the captain before the booking closes.', 2],
     part: ['Teams with seats left to book', 'The booking is confirmed, but the team limit allows more seats.', 2],
     mgmt: ['Management not booked yet by their captains', 'The captains of the same mine see these people in their own booking. Remind the captains.', 2],
@@ -442,7 +453,7 @@ var LSA = (function () {
     Object.keys(ph).sort().forEach(k => { const L = ph[k]; if (new Set(L.map(x => nkey(x.p))).size > 1 && new Set(L.map(x => key(x.g.team))).size > 1) dup('cell', k, L, L[0].p.cell.replace(/^\+27/, '0') + ': ' + L.map(x => fullName(x.p) + ' (' + x.g.team + ')').join('; ')); });
     const f = fits(S); S.groups.forEach(g => {
       const c = captain(g) || { name: '', sur: '', cell: '' }, e = evOf(S, g.ev), b = g.status === 'booked', al = allowed(S, g), rest = restOf(S, g), lim = limitOf(S, g), n = g.people.filter(p => p.att !== 'No').length;
-      g.people.forEach(p => { if (p.src === 'file' && (p.aw || '') !== (p.aw0 || '')) add('awch', [g], fullName(p), 'Now: ' + (awType(p.aw) || 'no award') + '. MRS database: ' + (awType(p.aw0) || 'no award'), { p }); if (p.aw && !(b && (p.seats || []).length)) add(p.att === 'No' ? 'awno' : 'aw', [g], fullName(p), awType(p.aw), { p }); });
+      g.people.forEach(p => { const w = wasName(p); if (w) { const y = 'name:' + p.id + ':' + key(p.name) + '|' + key(p.sur); add('name', [g], fullName(p) || 'No name', (w.same ? 'Looks like a correction of the name' : 'Can be another person: please check') + '. Listed as: ' + fullName(w) + '. ' + (p.aw ? 'Award on this line: ' + awType(p.aw) : 'No award on this line'), { p, was: w, key: y, ok: ok[y] || '' }); } if (p.src === 'file' && (p.aw || '') !== (p.aw0 || '')) add('awch', [g], fullName(p), 'Now: ' + (awType(p.aw) || 'no award') + '. MRS database: ' + (awType(p.aw0) || 'no award'), { p }); if (p.aw && !(b && (p.seats || []).length)) add(p.att === 'No' ? 'awno' : 'aw', [g], fullName(p), awType(p.aw), { p }); });
       if (g.type === 'G') { const cv = g.people.filter(p => byCaps(S, g, p) && !(p.seats || []).length && p.att !== 'No'); if (cv.length) add('mgmt', [g], cv.length === 1 ? fullName(cv[0]) : cv.length + ' people', cv.slice(0, 12).map(p => fullName(p) + ' (' + p.occ + ')').join(', ') + (cv.length > 12 ? ' and ' + (cv.length - 12) + ' more' : '') + '. Captains: ' + capsOf(S, g).map(groupName).join(', '), { p: cv[0] }); }
       const rst = g.type === 'G' ? g.people.filter(p => !byCaps(S, g, p)) : g.people;
       if (!b && !rst.length) ; else if (!b) add(g.type === 'G' ? 'guest' : 'team', [g], fullName(c) || 'No contact', g.shut ? 'Blocked: ' + rest + ' seats' : (g.status === 'draft' ? 'Started, not confirmed' : 'Not started') + ', ' + (g.type === 'G' ? rst.length + ' people' : 'may book ' + al + ' seats') + (g.type === 'G' ? '' : '. Booking closes ' + closeOf(e)), { p: c }); else if (rest && g.type !== 'G') add('part', [g], fullName(c), seatsOf(g) + ' of ' + al + ' seats booked, ' + rest + (g.shut ? ' blocked' : ' left'), { p: c });
@@ -452,7 +463,7 @@ var LSA = (function () {
     S.groups.forEach(g => { if (g.status === 'booked') g.people.filter(p => (p.seats || []).length && (holder(p) || !p.name || !p.sur)).forEach(p => add('hold', [g], fullName(p) || 'No name', 'Table ' + tabs(p) + ', ' + p.seats.length + (p.seats.length > 1 ? ' seats' : ' seat'), { p })); });
     S.meta.events.forEach(e => { const b = S.blocks[e.id] || {}, w = {}; Object.keys(b).forEach(t => Object.keys(b[t]).forEach(s => { const y = b[t][s] || 'Reserved'; if (y.indexOf(UNB) === 0) return; (w[y] = w[y] || {})[t] = (w[y][t] || 0) + 1; })); Object.keys(w).sort().forEach(y => { const T = Object.keys(w[y]).map(Number).sort((i, j) => i - j), n = T.reduce((a, t) => a + w[y][t], 0); out.push({ k: 'res', gs: [], evId: e.id, ev: e.name, who: y, det: n + (n > 1 ? ' seats' : ' seat') + ' without a name at table ' + T.map(t => t + (w[y][t] < SEATS ? ' (' + w[y][t] + ')' : '')).join(', ') }); }); });
     S.meta.events.forEach(e => { const x = f[e.id]; if (x && (x.cut || !x.ok)) out.push({ k: 'cap', gs: [], evId: e.id, ev: e.name, who: '', det: 'The settings allow ' + x.want + ' seats and ' + x.cap + ' are available. In use: Proto ' + x.R + ' and SFR ' + x.S + ' members per team' }); });
-    return out;
+    const w = x => (x.p.aw ? 0 : 2) + (x.was.same ? 1 : 0), nl = out.filter(x => x.k === 'name').sort((x, y) => w(x) - w(y)); return out.filter(x => x.k !== 'name').concat(nl);
   }
 
   /* ---------- audit ---------- */
@@ -560,12 +571,12 @@ var LSA = (function () {
     if (n) { r[c] = 1; if (n > 1) r[c + 1] = 1; } r[23] = n;
     const i = AW.indexOf(p.aw); if (i >= 0) r[i < 5 ? 25 + i : 32 + i - 5] = 1; r[30] = i >= 0 && i < 5 ? 1 : 0; r[37] = i >= 5 ? 1 : 0; r[38] = i >= 0 ? 1 : 0; r[39] = awType(p.aw);
     r[40] = tabs(p); r[41] = b ? p.att : ''; r[42] = b ? n : ''; r[43] = Math.max(0, (p.exp || 0) - n);
-    [p.cell, p.alt, p.email, p.att, p.partner, n, g.status === 'booked' ? 'Confirmed' : g.status === 'draft' ? 'Started, not confirmed' : 'Not booked', g.ref, g.by, g.at, p.exp || 0, p.aw0, p.pt || '', (p.seats || []).map(s => s[0] + ':' + s[1]).join(' '), p.id, g.id, p.k || '', p.src + (p.from ? '|' + p.from : ''), dietOk(p.diet), p.partner === 'Yes' ? dietOk(p.diet2) : ''].forEach((v, j) => { r[52 + j] = v == null ? '' : v; });
+    [p.cell, p.alt, p.email, p.att, p.partner, n, g.status === 'booked' ? 'Confirmed' : g.status === 'draft' ? 'Started, not confirmed' : 'Not booked', g.ref, g.by, g.at, p.exp || 0, p.aw0, p.pt || '', (p.seats || []).map(s => s[0] + ':' + s[1]).join(' '), p.id, g.id, p.k || '', p.src + (p.from || p.o ? '|' + (p.from || '') : '') + (p.o ? '|' + [p.o.name, p.o.sur].map(x => String(x).replace(/[|~]/g, ' ')).join('~') : ''), dietOk(p.diet), p.partner === 'Yes' ? dietOk(p.diet2) : ''].forEach((v, j) => { r[52 + j] = v == null ? '' : v; });
     return r;
   }
   function fromRow(r) {
     const s = i => String(r[i] == null ? '' : r[i]).trim(); let aw = ''; for (let i = 0; i < 10; i++) if (Number(r[i < 5 ? 25 + i : 32 + i - 5])) aw = AW[i];
-    return { gid: s(67), p: { id: s(66), k: s(68), name: s(3), sur: s(4), occ: s(5), cell: s(52), alt: s(53), email: s(54), att: s(55), partner: s(56), aw, aw0: s(63), exp: Number(r[62]) || 0, pt: s(64), src: s(69).split('|')[0], from: s(69).split('|')[1] || undefined, diet: dietOk(s(70)), diet2: s(71) ? dietOk(s(71)) : '', seats: s(65) ? s(65).split(' ').map(x => x.split(':').map(Number)) : [] } };
+    return { gid: s(67), p: { id: s(66), k: s(68), name: s(3), sur: s(4), occ: s(5), cell: s(52), alt: s(53), email: s(54), att: s(55), partner: s(56), aw, aw0: s(63), exp: Number(r[62]) || 0, pt: s(64), src: s(69).split('|')[0], from: s(69).split('|')[1] || undefined, o: (x => x ? { name: x.split('~')[0], sur: x.split('~')[1] || '' } : undefined)(s(69).split('|')[2]), diet: dietOk(s(70)), diet2: s(71) ? dietOk(s(71)) : '', seats: s(65) ? s(65).split(' ').map(x => x.split(':').map(Number)) : [] } };
   }
 
   /* ---------- requests ---------- */
@@ -686,6 +697,6 @@ var LSA = (function () {
     const L = g.people.filter(p => (p.seats || []).length).map(p => fullName(p) + (p.partner === 'Yes' ? ' + partner' : '') + ': table ' + tabs(p) + (dietOk(p.diet) !== DIET[0] || p.partner === 'Yes' && dietOk(p.diet2) !== DIET[0] ? '. Dietary requirements: ' + dietTxt(p) : ''));
     return { subject: 'MRS Long Service Awards: booking ' + (changed ? 'changed' : 'confirmed') + ' ' + g.ref + ' for ' + longDay(e.date), body: 'Good day ' + captain(g).name + ',\n\nYour booking for the MRS Long Service Awards is ' + (changed ? 'updated' : 'confirmed') + '.\n\nReference: ' + g.ref + '\nTeam / Mine: ' + g.team + '\nEvent: ' + e.name + '\nEvent date: ' + longDay(e.date) + '\nHost mine: ' + e.host + '\nSeats booked: ' + n + '\n\n' + L.join('\n') + '\n\nYour booking is confirmed, so you cannot change it. ' + RULE(S.meta.contact) + (g.type !== 'G' && !g.shut && restOf(S, g) ? '\n\n' + MORE : '') + '\n\nFind your table on the evening: scan the QR code, or open ' + findUrl(g.ev) + ' and type your name. No access code is needed. This link and QR code are only for ' + longDay(e.date) + ' (' + e.name + '). Every event has its own.\n\nQuestions? Email ' + S.meta.contact + ' or phone ' + TEL + '.\n\n' + RSV + '\n\nMines Rescue Services South Africa' };
   }
-  return { POPI, limInfo, overMsg, TEL, RSV, isMrs, MRSBK, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, findUrl, qrUrl, longDay, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, isMg, stem, capsOf, mgOf, mgFree, mgTaken, byCaps, guestExp, gFree, captain, fullName, groupName, tabs, key, clean, message, addDays };
+  return { wasName, POPI, limInfo, overMsg, TEL, RSV, isMrs, MRSBK, EXK, exceptions, twins, twinMsg, nkey, DIET, dietOk, dietTxt, fits, refit, fitOf, QCOL, byAdmin, MORE, UNB, seatsOf, allowed, restOf, RULE, LIMITS, FIND, findUrl, qrUrl, longDay, ENTER, route, find, handle, plan, newState, noCodes, today, holder, newCode, allCodes, OCC, AW, TYPES, TABLES, SEATS, PLAN, VENUE, notesSvg, COLS, toRow, fromRow, awType, seatMap, mapView, freeSeats, autoPlace, suggest, checkPeople, cell, cellOk, mailOk, local, phoneMsg, need, evOf, closeOf, isLate, limitOf, seatLim, isMg, stem, capsOf, mgOf, mgFree, mgTaken, byCaps, guestExp, gFree, captain, fullName, groupName, tabs, key, clean, message, addDays };
 })();
 if (typeof module !== 'undefined') module.exports = LSA;
